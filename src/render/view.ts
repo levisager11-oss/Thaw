@@ -214,7 +214,7 @@ export class GameView {
     // where the tool will cut
     const tgt = stage.ice.uTarget.value;
     tgt.w = -1;
-    if (st.mode === 'play' && !st.paused && (b.cutting || b.speed < 5) && !b.airborne && !st.nearShore) {
+    if (st.mode === 'play' && !st.paused && (b.cutting || (b.speed < 5 && !st.recording)) && !b.airborne && !st.nearShore) {
       const cells = cutTargetCells(this.world, b, st.player.tool);
       if (cells.length) {
         let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;

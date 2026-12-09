@@ -329,7 +329,7 @@ void main() {
   }
 
   // glowing trail, target frame, ping, the cracks of the ending
-  col += uFlowColor * trail.g * 1.6;
+  col += uFlowColor * (1.0 - exp(-trail.g * 1.2)) * mix(1.0, 1.6, uDay);   // soft-capped: strokes that overlap must not burn out at night
   if (uTarget.w >= 0.0) {
     vec2 q = abs(P - uTarget.xy) / (uTarget.z * 0.5);
     float m = max(q.x, q.y);
