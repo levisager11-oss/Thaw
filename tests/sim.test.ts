@@ -342,7 +342,7 @@ describe('the shore', () => {
     expect(slotsUsed(machine.pile)).toBeLessThanOrEqual(AUTO.pileMax + 4);
     expect(r.world.sweptShare()).toBeGreaterThan(sweptBefore);
     expect(r.world.snowAt(-60, 300)).toBeLessThan(255);
-    put(r, 44, 303); run(r, 0.1);
+    put(r, 41, 301); run(r, 0.1);   // right beside the machine, where it never cuts
     expect(count(r, 'pileCollected')).toBe(1);
     expect(r.state.player.cargo.length).toBeGreaterThan(10);
     const off = r.sim.creditOffline(3600);

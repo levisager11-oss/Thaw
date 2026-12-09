@@ -28,6 +28,8 @@ Menu → *Promo recording mode* hides the interface. Then:
 
 Opening the game with `?promo=1` starts in this mode, `?demo=1` also switches the autopilot on.
 
+`promo/` holds the cover picture, screenshots and a short clip (`thaw-promo.mp4`), all taken from the game itself.
+
 ## Develop
 
 ```bash
