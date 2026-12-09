@@ -1,0 +1,28 @@
+{
+  "name": "thaw",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thaw: skate a huge frozen lake, cut the ice, free the ship.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview",
+    "rooms:dev": "wrangler dev --config server/wrangler.toml",
+    "rooms:deploy": "wrangler deploy --config server/wrangler.toml",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.1"
+  }
+}

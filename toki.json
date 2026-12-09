@@ -1,0 +1,216 @@
+{
+  "title": "Thaw",
+  "slug": "thaw",
+  "description": "Skate across a huge frozen lake. Sweep the snow away, look into the ice, cut out blocks and whatever is frozen in them, and haul it all to the buyer on your sled. Better tools reach deeper ice, crews and machines keep working while you skate, and deep in the middle a ship is waiting to be freed. Alone or with up to four players on one lake.",
+  "description_de": "Fahr mit Schlittschuhen über einen riesigen gefrorenen See. Wisch den Schnee weg, schau ins Eis, schneide Blöcke und alles, was darin eingefroren ist, heraus und bring es auf deinem Schlitten zum Händler. Bessere Werkzeuge kommen tiefer ins Eis, Mannschaften und Maschinen arbeiten weiter, während du fährst, und tief in der Mitte wartet ein Schiff darauf, befreit zu werden. Allein oder mit bis zu vier Spielern auf einem See.",
+  "controls": "Keyboard: W A S D or arrow keys to skate, Shift to drift, Space to jump, E to use your tool. Touch: stick to skate, buttons to drift, jump and cut.",
+  "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
+  "category": "arcade",
+  "engine": "Three.js",
+  "version": "1.0",
+  "update_title": "Thaw is here",
+  "notes": [
+    "Skate a huge frozen lake, with drifts, jumps and spins that pay coins",
+    "Sweep the snow away and look into the ice: fish, bikes, chests, a car and older things",
+    "Six tools, from the ice pick to the cutting rig, and better skates, sleds and brooms",
+    "Crews, cutting machines and heat lamps that keep working while you skate",
+    "Free the ship in the middle of the lake and find out how it got there",
+    "Play together: up to four players on one lake"
+  ],
+  "score_order": "high",
+  "score_format": "points",
+  "multiplayer": true,
+  "max_players": 4,
+  "folder": "dist",
+  "boards": [
+    {
+      "id": "",
+      "name": "Coins earned",
+      "name_de": "Verdiente Münzen"
+    },
+    {
+      "id": "thaw-time",
+      "name": "Fastest thaw",
+      "name_de": "Schnellstes Auftauen",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "best-combo",
+      "name": "Best trick combo",
+      "name_de": "Beste Trick-Kombo",
+      "score_order": "high",
+      "score_format": "points"
+    }
+  ],
+  "achievements": [
+    {
+      "id": "first-block",
+      "name": "First block",
+      "name_de": "Erster Block",
+      "description": "Cut your first block of ice.",
+      "description_de": "Schneide deinen ersten Eisblock.",
+      "icon": "🧊"
+    },
+    {
+      "id": "first-find",
+      "name": "What is that?",
+      "name_de": "Was ist denn das?",
+      "description": "Free something that was frozen in the ice.",
+      "description_de": "Befreie etwas, das im Eis eingefroren war.",
+      "icon": "🐟"
+    },
+    {
+      "id": "first-sale",
+      "name": "Open for business",
+      "name_de": "Geschäft eröffnet",
+      "description": "Sell a sled load at the cabin.",
+      "description_de": "Verkaufe eine Schlittenladung bei der Hütte.",
+      "icon": "🪙"
+    },
+    {
+      "id": "fell-in",
+      "name": "Refreshing",
+      "name_de": "Erfrischend",
+      "description": "Skate into open water.",
+      "description_de": "Fahr ins offene Wasser.",
+      "icon": "💦"
+    },
+    {
+      "id": "swept-10",
+      "name": "Tidy",
+      "name_de": "Ordentlich",
+      "description": "Sweep a tenth of the lake’s snow away.",
+      "description_de": "Wisch einen Zehntel des Schnees vom See.",
+      "icon": "🧹"
+    },
+    {
+      "id": "tool-saw",
+      "name": "Hand saw",
+      "name_de": "Handsäge",
+      "description": "Buy the hand saw.",
+      "description_de": "Kauf die Handsäge.",
+      "icon": "🪚"
+    },
+    {
+      "id": "spin-360",
+      "name": "Full turn",
+      "name_de": "Ganze Drehung",
+      "description": "Land a clean 360 spin.",
+      "description_de": "Lande eine saubere 360-Grad-Drehung.",
+      "icon": "🌀"
+    },
+    {
+      "id": "long-drift",
+      "name": "Sideways",
+      "name_de": "Seitwärts",
+      "description": "Hold one drift for 60 metres.",
+      "description_de": "Halte einen Drift 60 Meter lang.",
+      "icon": "⛸️"
+    },
+    {
+      "id": "gap-jump",
+      "name": "Mind the gap",
+      "name_de": "Vorsicht, Loch",
+      "description": "Jump over open water.",
+      "description_de": "Spring über offenes Wasser.",
+      "icon": "🦘"
+    },
+    {
+      "id": "flow-5",
+      "name": "In the flow",
+      "name_de": "Im Fluss",
+      "description": "Reach a flow of 5×.",
+      "description_de": "Erreiche einen Flow von 5×.",
+      "icon": "✨"
+    },
+    {
+      "id": "tool-auger",
+      "name": "Ice auger",
+      "name_de": "Eisbohrer",
+      "description": "Buy the ice auger.",
+      "description_de": "Kauf den Eisbohrer.",
+      "icon": "🔩"
+    },
+    {
+      "id": "first-crew",
+      "name": "Many hands",
+      "name_de": "Viele Hände",
+      "description": "Set up your first harvest crew.",
+      "description_de": "Stell deine erste Erntemannschaft auf.",
+      "icon": "⛺"
+    },
+    {
+      "id": "co-op",
+      "name": "Company on the ice",
+      "name_de": "Gesellschaft auf dem Eis",
+      "description": "Skate on the same lake as a friend.",
+      "description_de": "Fahr mit einem Freund auf demselben See.",
+      "icon": "🤝"
+    },
+    {
+      "id": "tool-chainsaw",
+      "name": "Chainsaw",
+      "name_de": "Kettensäge",
+      "description": "Buy the chainsaw.",
+      "description_de": "Kauf die Kettensäge.",
+      "icon": "⚙️"
+    },
+    {
+      "id": "five-stations",
+      "name": "Ice works",
+      "name_de": "Eiswerk",
+      "description": "Have five crews, machines or lamps at work on your lake.",
+      "description_de": "Lass fünf Mannschaften, Maschinen oder Lampen auf deinem See arbeiten.",
+      "icon": "🏭"
+    },
+    {
+      "id": "swept-50",
+      "name": "Half a lake",
+      "name_de": "Ein halber See",
+      "description": "Sweep half of the lake’s snow away.",
+      "description_de": "Wisch die Hälfte des Schnees vom See.",
+      "icon": "❄️"
+    },
+    {
+      "id": "tool-drill",
+      "name": "Hot-water drill",
+      "name_de": "Heisswasserbohrer",
+      "description": "Buy the hot-water drill.",
+      "description_de": "Kauf den Heisswasserbohrer.",
+      "icon": "♨️"
+    },
+    {
+      "id": "first-lock",
+      "name": "She moves",
+      "name_de": "Sie bewegt sich",
+      "description": "Cut the first piece of ancient ice from the ship’s hull.",
+      "description_de": "Schneide das erste Stück uraltes Eis vom Rumpf des Schiffs.",
+      "icon": "⚓"
+    },
+    {
+      "id": "all-pages",
+      "name": "The whole story",
+      "name_de": "Die ganze Geschichte",
+      "description": "Find all six pages of the ship’s log.",
+      "description_de": "Finde alle sechs Seiten des Logbuchs.",
+      "icon": "📖"
+    },
+    {
+      "id": "tool-rig",
+      "name": "Cutting rig",
+      "name_de": "Schneidrahmen",
+      "description": "Buy the cutting rig.",
+      "description_de": "Kauf den Schneidrahmen.",
+      "icon": "🛠️"
+    },
+    {
+      "id": "ship-free",
+      "name": "Spring",
+      "name_de": "Frühling",
+      "description": "Free the ship.",
+      "description_de": "Befreie das Schiff.",
+      "icon": "🌸"
+    }
+  ]
+}

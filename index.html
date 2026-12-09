@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#06121c" />
+  <title>Thaw</title>
+  <meta name="description" content="Skate a huge frozen lake, cut the ice, and free the ship frozen in the middle." />
+  <style>
+    html, body { margin: 0; height: 100%; background: #06121c; overflow: hidden; overscroll-behavior: none; touch-action: none; }
+    #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+    #ui { position: fixed; inset: 0; pointer-events: none; }
+    #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #9fc4d6; font: 500 14px system-ui, sans-serif; letter-spacing: .3em; }
+  </style>
+</head>
+<body>
+  <canvas id="game" tabindex="0"></canvas>
+  <div id="ui"></div>
+  <div id="boot">THAW</div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

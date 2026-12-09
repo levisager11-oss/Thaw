@@ -1,0 +1,337 @@
+// Puts the parts together: the rules, the view, the interface, sound, co-op, saving and the ending.
+import { createAudio } from './audio/audio';
+import { LAKE_R, QUALITY, SHIP, SPAWN, stationCost as _sc, type Quality, type StationKind, type UpgradeKind } from './core/config';
+import { createBus } from './core/events';
+import { createInput } from './core/input';
+import { createSim, type Sim } from './core/sim';
+import { applyLake, clearSave, loadGame, loadSettings, newBody, newGame, readLake, saveGame, saveSettings } from './core/state';
+import type { GameAPI, GameState, InputState, NetMsg, Settings, TouchInput } from './core/types';
+import { World } from './core/world';
+import { createNet } from './net/net';
+import { Recorder } from './record/recorder';
+import { CAM_MODES, GameView, SPRING, WINTER, type FinaleLook } from './render/view';
+import { connectToki } from './toki';
+import { createUI } from './ui/ui';
+import * as THREE from 'three';
+
+const smooth = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
+const FIRST_TIME = 0.385; // a new game starts in the late afternoon: the first sunset and aurora are minutes away
+const MORNING = 0.09;
+
+function startQuality(s: Settings): Quality {
+  if (s.quality !== 'auto') return s.quality;
+  const small = Math.min(window.innerWidth, window.innerHeight) < 520 || matchMedia('(pointer: coarse)').matches;
+  return small ? 'low' : 'medium';
+}
+
+export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void {
+  const qs = new URLSearchParams(location.search);
+  const settings = loadSettings();
+  const bus = createBus();
+  const audio = createAudio(bus);
+  const net = createNet(bus);
+  const loaded = loadGame(settings);
+  const fresh = loaded ?? newGame(settings);
+  const state: GameState = fresh.state;
+  let world: World = fresh.world;
+  if (!loaded) state.lake.time = FIRST_TIME;
+  state.mode = 'intro';
+
+  const touch: TouchInput = { stickActive: false, stickX: 0, stickY: 0, drift: false, action: false, jumpQueued: false };
+  const input = createInput(canvas, touch);
+  let sim: Sim = createSim(state, world, bus, net);
+  const view = new GameView(canvas, state, world, bus, startQuality(settings));
+  const recorder = new Recorder(canvas, bus);
+  audio.setVolumes(settings.master, settings.sfx, settings.music);
+
+  let offlineEarned = 0;
+  if (loaded && loaded.awayS > 90 && !state.lake.finished) offlineEarned = sim.creditOffline(loaded.awayS);
+  if (state.lake.finished) { view.look = { ...SPRING }; world.openAll(); }
+
+  // ---------- what the interface may do ----------
+  const api: GameAPI = {
+    state, bus, input: input.state, touch, net, audio,
+    nextCost: (k: UpgradeKind) => sim.nextCost(k),
+    buy: (k: UpgradeKind) => { const ok = sim.buy(k); if (ok) save(); return ok; },
+    stationCost: (k: StationKind) => sim.stationCost(k),
+    buyStation: (k: StationKind) => { const ok = sim.buyStation(k); if (ok) save(); return ok; },
+    placeStation: (k: StationKind) => { const ok = sim.placeStation(k); if (ok) save(); return ok; },
+    setPaused: (p: boolean) => { state.paused = p; if (p) save(); },
+    startGame: () => {
+      if (state.mode !== 'intro') return;
+      state.mode = state.lake.finished ? 'spring' : 'play';
+      view.shot = null;
+      audio.unlock();
+    },
+    skipFinale: () => endFinale(),
+    resetSave: () => { resetting = true; net.leave(); clearSave(); location.reload(); },
+    setSetting: (key, value) => {
+      (settings as any)[key] = value;
+      saveSettings(settings);
+      if (key === 'master' || key === 'sfx' || key === 'music') audio.setVolumes(settings.master, settings.sfx, settings.music);
+      if (key === 'quality') { autoQ.locked = value !== 'auto'; view.setQuality(startQuality(settings)); view.stage.resScale = 1; view.resize(); }
+      if (key === 'name' && net.status === 'open') net.send({ k: 'hi', name: settings.name || 'Skater', color: 0 });
+    },
+    setRecording: (on: boolean) => { state.recording = on; if (!on) { recorder.stop(); view.camMode = 'chase'; autopilot = false; } },
+    mapInfo: () => {
+      const finds: { x: number; z: number; depth: number }[] = [];
+      for (const id of world.seen) { if (world.freed.has(id)) continue; const o = world.objects[id]; finds.push({ x: o.x, z: o.z, depth: o.depth }); }
+      return { finds, stations: state.lake.stations };
+    },
+    sweptShare: () => world.sweptShare(),
+    project: (x, y, z) => view.project(x, y, z),
+    offlineEarned,
+  };
+
+  // ---------- saving ----------
+  let resetting = false, saveT = 0;
+  function save(): void {
+    if (resetting) return;
+    try { saveGame(state, world); bus.emit('saved', {}); } catch (err) { console.warn('[thaw] save failed', err); }
+    saveT = 0;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+  window.addEventListener('pagehide', () => save());
+
+  // ---------- co-op ----------
+  function swapWorld(next: World): void {
+    world = next;
+    sim = createSim(state, world, bus, net);
+    view.setWorld(world);
+    state.hullFreed = state.lake.hull.length;
+    if (state.lake.finished) { view.look = { ...SPRING }; world.openAll(); if (state.mode !== 'intro') state.mode = 'spring'; }
+    else { view.look = { ...WINTER }; if (state.mode !== 'intro') state.mode = 'play'; }
+    finaleT = -1;
+  }
+  function placeAtSpawn(): void {
+    const side = (Math.random() - 0.5) * 16;
+    Object.assign(state.body, newBody(), { x: SPAWN.x + side });
+    state.sled.x = state.body.x; state.sled.z = state.body.z + 3.4; state.sled.heading = 0;
+    view.snapCamera();
+  }
+  function sayHi(to?: string): void { net.send({ k: 'hi', name: settings.name || 'Skater', color: 0 }, to); }
+
+  net.onMessage((from: string, msg: NetMsg) => {
+    if (msg.k === 'needWorld') {
+      if (net.isHost) net.send({ k: 'world', lake: state.lake, cut: world.packCut(), snow: world.packSnow(), time: state.lake.time }, from);
+      sayHi(from);
+      return;
+    }
+    if (msg.k === 'world') {
+      if (!state.guest) return;
+      const w = new World(msg.lake.seed);
+      const lake = readLake(msg.lake, w);
+      applyLake(w, lake, msg.cut, msg.snow);
+      lake.time = typeof msg.time === 'number' ? msg.time : lake.time;
+      state.lake = lake;
+      swapWorld(w);
+      placeAtSpawn();
+      bus.emit('toast', { text: 'You are on your friend’s lake. Coins and upgrades you earn are yours to keep.', kind: 'good' });
+      return;
+    }
+    sim.onNet(from, msg);
+  });
+  bus.on('peer', (e) => {
+    if (!e.joined) sim.peerLeft(e.id);
+    else sayHi(e.id);
+    if (e.id !== net.id) bus.emit('toast', { text: e.joined ? `${e.name || 'A friend'} joined the lake` : `${e.name || 'A friend'} left`, kind: 'info' });
+  });
+  bus.on('net', (e) => {
+    if (e.status === 'open' && !net.isHost && !state.guest) {
+      save();                      // keep my own lake before stepping onto a friend's
+      state.guest = true;
+      net.send({ k: 'needWorld' });
+      sayHi();
+    } else if (e.status === 'open' && net.isHost) {
+      sayHi();
+    } else if ((e.status === 'closed' || e.status === 'off' || e.status === 'error') && state.guest) {
+      save();                      // as a guest this stores only what I earned
+      state.guest = false;
+      state.remotes.clear();
+      const mine = loadGame(settings) ?? newGame(settings);
+      state.lake = mine.state.lake;
+      Object.assign(state.body, mine.state.body);
+      Object.assign(state.sled, mine.state.sled);
+      swapWorld(mine.world);
+      view.snapCamera();
+    } else if (e.status !== 'open' && e.status !== 'connecting') {
+      state.remotes.clear();
+    }
+  });
+  connectToki({ bus, state, net }, {
+    hostRoom: () => net.host(settings.name || 'Skater'),
+    joinRoom: (code) => { net.join(code, settings.name || 'Skater').catch(() => { /* the interface shows the reason */ }); },
+    setName: (name) => { if (!settings.name) { settings.name = name.slice(0, 24); } },
+  });
+
+  // ---------- the ending ----------
+  let finaleT = -1, finaleStage = 0, finaleA = 0, erupted = 0;
+  const shot = { pos: new THREE.Vector3(), target: new THREE.Vector3(), fov: 50 };
+  bus.on('finale', (e) => {
+    if (e.stage === 0 && finaleT < 0) {
+      finaleT = 0; finaleStage = 0; erupted = 0;
+      finaleA = Math.atan2(state.body.x, state.body.z);
+      state.lake.finishS = state.lake.finishS || state.lake.playS;
+      save();
+    }
+  });
+  function stageTo(n: number): void { if (finaleStage < n) { finaleStage = n; bus.emit('finale', { stage: n }); } }
+  function towardsMorning(dt: number): void {
+    let d = MORNING - state.lake.time;
+    d -= Math.round(d); // the short way round the clock
+    if (Math.abs(d) > 0.004) state.lake.time = (((state.lake.time + Math.sign(d) * Math.min(Math.abs(d), dt * 0.035)) % 1) + 1) % 1;
+  }
+  function runFinale(dt: number): void {
+    const T = (finaleT += dt);
+    const L: FinaleLook = view.look;
+    finaleA += dt * 0.07;
+    let radius = 78, height = 40, ty = 2, fov = 50;
+    if (T < 3) { L.glow = T / 3; }
+    if (T >= 3) {
+      stageTo(1);
+      L.crackR = smooth((T - 3) / 9.5) * 560; L.glow = 1.1;
+      radius = 95 + smooth((T - 3) / 9) * 60; height = 48 + smooth((T - 3) / 9) * 55;
+    }
+    if (T >= 12) {
+      stageTo(2);
+      L.gap = smooth((T - 12) / 10) * 0.5;
+      L.rise = smooth((T - 13.5) / 7.5);
+      L.frost = 1 - smooth((T - 13) / 12) * 0.75;
+      L.fade = Math.max(0, 1 - Math.abs(T - 14.2) / 1.3) * 0.55;
+      if (T > 13.5 && T < 19 && T - 13.5 > erupted * 0.5) { erupted++; view.eruption(1.2 - erupted * 0.08); }
+      view.addShake(dt * (T < 20 ? 1.4 : 0));
+      radius = 150 - smooth((T - 12) / 6) * 62; height = 100 - smooth((T - 12) / 6) * 76; ty = 2 + L.rise * 9;
+    }
+    if (T >= 22) {
+      stageTo(3);
+      L.spring = smooth((T - 22) / 10); L.melt = smooth((T - 22) / 9);
+      L.gap = 0.5 + smooth((T - 23) / 10) * 0.56;
+      L.frost = 0.25 * (1 - smooth((T - 22) / 5));
+      L.sails = smooth((T - 25.5) / 6); L.shipGlow = L.spring; L.glow = 1.1 * (1 - L.melt);
+      towardsMorning(dt);
+      radius = 88 + smooth((T - 22) / 12) * 30; height = 24 - smooth((T - 22) / 12) * 9; ty = 11;
+    }
+    if (T >= 34) { stageTo(4); towardsMorning(dt); radius = 118; height = 15 + Math.sin(T * 0.1) * 4; ty = 11; fov = 46; }
+    shot.pos.set(Math.sin(finaleA) * radius, height, Math.cos(finaleA) * radius);
+    shot.target.set(0, ty, 0); shot.fov = fov;
+    view.shot = shot;
+  }
+  function endFinale(): void {
+    if (state.mode !== 'finale' && state.mode !== 'spring') return;
+    finaleT = -1;
+    view.look = { ...SPRING };
+    state.lake.time = MORNING;
+    state.lake.finished = true;
+    state.mode = 'spring';
+    world.openAll();
+    stageTo(3); stageTo(4); stageTo(5);
+    save();
+  }
+  let roamA = 0;
+  function roam(dt: number): void {
+    // spring: the camera drifts around the Marigold and out over the lake
+    roamA += dt * 0.045;
+    const r = 105 + Math.sin(roamA * 0.6) * 55, h = 13 + Math.sin(roamA * 0.43 + 1) * 7;
+    shot.pos.set(Math.sin(roamA) * r, h, Math.cos(roamA) * r);
+    shot.target.set(0, 10, 0); shot.fov = 48;
+    view.shot = shot;
+  }
+  function introShot(t: number): void {
+    const b = state.body;
+    shot.pos.set(b.x + 9 + Math.sin(t * 0.07) * 3, 3.6 + Math.sin(t * 0.05) * 0.6, b.z + 13);
+    shot.target.set(b.x - 14, 4.5, b.z - 110);
+    shot.fov = 52;
+    view.shot = shot;
+  }
+
+  // ---------- promo recording ----------
+  let autopilot = qs.get('demo') === '1';
+  if (autopilot || qs.get('promo') === '1') state.recording = true;
+  window.addEventListener('keydown', (e) => {
+    if (!state.recording || e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === 'r') recorder.toggle();
+    else if (k === 'p') view.camMode = CAM_MODES[(CAM_MODES.indexOf(view.camMode) + 1) % CAM_MODES.length];
+    else if (k === 't') state.lake.time = (state.lake.time + 0.125) % 1;
+    else if (k === 'o') autopilot = !autopilot;
+  });
+  const auto: InputState = { steer: 0, throttle: 1, drift: false, action: false, jumpQueued: false, targetHeading: null };
+  let autoT = 0, autoJump = 4;
+  function pilot(dt: number): InputState {
+    autoT += dt;
+    const b = state.body;
+    let steer = Math.sin(autoT * 0.55) * 0.55 + Math.sin(autoT * 0.19 + 1) * 0.35;
+    const r = Math.hypot(b.x, b.z);
+    if (r > LAKE_R - 70 || r < SHIP.length * 0.7) {
+      // turn back towards the ring between the shore and the ship
+      const want = Math.atan2(-b.x, b.z) + (r < 100 ? Math.PI : 0);
+      let d = want - b.heading; d = ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+      steer = Math.max(-1, Math.min(1, d * 1.5));
+    }
+    auto.steer = steer; auto.throttle = 1;
+    auto.drift = Math.sin(autoT * 0.31) > 0.72;
+    if ((autoJump -= dt) < 0) { autoJump = 5 + Math.random() * 5; auto.jumpQueued = true; }
+    return auto;
+  }
+
+  // ---------- quality that follows the frame rate ----------
+  const autoQ = { locked: settings.quality !== 'auto', acc: 0, n: 0, good: 0, downs: 0 };
+  function tuneQuality(realDt: number): void {
+    if (autoQ.locked || document.hidden) return;
+    autoQ.acc += realDt; autoQ.n++;
+    if (autoQ.acc < 2) return;
+    const ms = (autoQ.acc / autoQ.n) * 1000;
+    autoQ.acc = 0; autoQ.n = 0;
+    const st = view.stage, tier = QUALITY.indexOf(st.quality);
+    if (ms > 24) {
+      autoQ.good = 0;
+      if (st.resScale > 0.62) { st.resScale = Math.max(0.6, st.resScale - 0.14); view.resize(); }
+      else if (tier > 0) { view.setQuality(QUALITY[tier - 1]); st.resScale = 0.85; view.resize(); autoQ.downs++; }
+    } else if (ms < 13.5) {
+      autoQ.good++;
+      if (st.resScale < 1 && autoQ.good >= 2) { st.resScale = Math.min(1, st.resScale + 0.14); view.resize(); autoQ.good = 0; }
+      else if (st.resScale >= 1 && autoQ.good >= 4 && tier < QUALITY.length - 1 && autoQ.downs === 0) { view.setQuality(QUALITY[tier + 1]); view.resize(); autoQ.good = 0; }
+    } else autoQ.good = 0;
+  }
+
+  // ---------- the loop ----------
+  const ui = createUI(api, uiRoot);
+  let last = performance.now(), introT = 0, frames = 0;
+  window.addEventListener('resize', () => view.resize());
+  function frame(now: number): void {
+    requestAnimationFrame(frame);
+    const realDt = Math.min(0.25, (now - last) / 1000);
+    last = now;
+    const dt = Math.min(0.1, realDt);
+    input.frame(dt);
+    const frozen = state.paused && net.status !== 'open';
+    const inp = autopilot && state.mode === 'play' ? pilot(dt) : input.state;
+    if (settings.invertSteer && inp === input.state) inp.steer = -inp.steer;
+    view.braking = inp.throttle < -0.3;
+    const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
+    for (let k = 0; k < steps; k++) sim.step(dt / steps, inp);
+    if (!frozen) world.tick(dt);
+
+    if (state.mode === 'intro') { introT += dt; introShot(introT); }
+    else if (state.mode === 'finale') { if (finaleT < 0) { finaleT = 0; finaleA = Math.atan2(state.body.x, state.body.z); } runFinale(dt); }
+    else if (state.mode === 'spring') roam(dt);
+    else if (view.shot) { view.shot = null; }
+
+    view.frame(dt, !frozen);
+    const day = view.stage.daylight;
+    audio.frame(dt, {
+      speed: state.body.speed, slip: state.body.slip, airborne: state.body.airborne, cutting: state.body.cutting, tool: state.player.tool,
+      night: day.night, zone: state.zone, paused: frozen || state.mode === 'intro', spring: state.mode === 'spring' || view.look.spring > 0.5,
+    });
+    ui.frame(dt);
+    recorder.frame(state.recording);
+    if ((saveT += realDt) > 15 && state.mode !== 'intro') save();
+    tuneQuality(realDt);
+    (window as any).__frames = ++frames;
+  }
+  requestAnimationFrame(frame);
+
+  // for tests and promo scripts
+  (window as any).__thaw = { state, api, view, bus, get world() { return world; }, get sim() { return sim; } };
+  void _sc;
+}

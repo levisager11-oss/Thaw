@@ -1,0 +1,363 @@
+// The lake's surface in one shader: snow, clear ice with depth (cracks, bubbles, haze, what is frozen
+// below), open water in cut holes, the mirrored sky, and the break-up of the ending.
+import * as THREE from 'three';
+import { CELL, GRID, LAKE_R, WORLD } from '../core/config';
+import { SKY_GLSL, type SkyUniforms } from './sky';
+
+export const MAX_SHADOWS = 6;
+export const MAX_LAMPS = 10;
+
+export interface IceQuality { crackSteps: number; bubbleSteps: number; auroraSteps: number; reflection: boolean; caustics: boolean }
+
+export function makeIceUniforms(sky: SkyUniforms) {
+  return {
+    ...sky,
+    uSnow: { value: null as THREE.Texture | null },
+    uCut: { value: null as THREE.Texture | null },
+    uDepth: { value: null as THREE.Texture | null },
+    uCracks: { value: null as THREE.Texture | null },
+    uBubbles: { value: null as THREE.Texture | null },
+    uFloes: { value: null as THREE.Texture | null },
+    uUnder: { value: null as THREE.Texture | null },
+    uRefl: { value: null as THREE.Texture | null },
+    uReflVP: { value: new THREE.Matrix4() },
+    uUseRefl: { value: 0 },
+    uTrail: { value: null as THREE.Texture | null },
+    uTrailRect: { value: new THREE.Vector3(0, 0, 1) },
+    uResolution: { value: new THREE.Vector2(1, 1) },
+    uKeyDir: { value: new THREE.Vector3(0, 1, 0) },
+    uKeyColor: { value: new THREE.Color(1, 1, 1) },
+    uAmbSky: { value: new THREE.Color(0.3, 0.4, 0.6) },
+    uFogColor: { value: new THREE.Color(0.6, 0.7, 0.8) },
+    uFogDensity: { value: 0.00045 },
+    uShadows: { value: Array.from({ length: MAX_SHADOWS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uLamps: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4(0, 0, 1, 0)) },
+    uLampColor: { value: new THREE.Color(1.0, 0.55, 0.22) },
+    uFlowColor: { value: new THREE.Color(0.35, 0.9, 1.0) },
+    uTarget: { value: new THREE.Vector4(0, 0, 0, 0) },   // x, z, side in metres, progress (negative: hidden)
+    uPing: { value: new THREE.Vector4(0, 0, 0, 0) },     // x, z, radius, strength
+    uCrackR: { value: 0 }, uCrackGlow: { value: 0 }, uGap: { value: 0 }, uMelt: { value: 0 }, uSpring: { value: 0 },
+    uDay: { value: 1 },
+  };
+}
+export type IceUniforms = ReturnType<typeof makeIceUniforms>;
+
+const VERT = /* glsl */ `
+varying vec3 vWorld;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vWorld = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}`;
+
+const FRAG = /* glsl */ `
+varying vec3 vWorld;
+${SKY_GLSL}
+uniform sampler2D uSnow, uCut, uDepth, uCracks, uBubbles, uFloes, uUnder, uRefl, uTrail;
+uniform mat4 uReflVP;
+uniform float uUseRefl;
+uniform vec3 uTrailRect;
+uniform vec2 uResolution;
+uniform vec3 uKeyDir, uKeyColor, uAmbSky, uFogColor, uLampColor, uFlowColor;
+uniform float uFogDensity;
+uniform vec4 uShadows[${MAX_SHADOWS}];
+uniform vec4 uLamps[${MAX_LAMPS}];
+uniform vec4 uTarget, uPing;
+uniform float uCrackR, uCrackGlow, uGap, uMelt, uSpring, uDay;
+
+const float WORLD = ${WORLD.toFixed(1)};
+const float GRIDN = ${GRID.toFixed(1)};
+const float CELLM = ${CELL.toFixed(1)};
+const float LAKE_R = ${LAKE_R.toFixed(1)};
+
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+
+float cutState(vec2 cell) { return floor(texture2D(uCut, (cell + 0.5) / GRIDN).r * 255.0 + 0.5); }
+bool isOpen(float s) { return s == 1.0 || s == 3.0; }
+
+void main() {
+  vec2 P = vWorld.xz;
+  vec3 toFrag = vWorld - cameraPosition;
+  float dist = length(toFrag);
+  vec3 V = toFrag / dist;
+  vec2 dPx = dFdx(P), dPy = dFdy(P);
+  vec2 wuv = P / WORLD + 0.5;
+  vec2 scr = gl_FragCoord.xy / uResolution;
+  float rr = length(P);
+  float dither = ign(gl_FragCoord.xy);
+
+  vec4 nA = textureGrad(uNoise, P * 0.021, dPx * 0.021, dPy * 0.021);
+  vec4 nB = textureGrad(uNoise, P * 0.17 + 0.37, dPx * 0.17, dPy * 0.17);
+  float d01 = texture2D(uDepth, wuv).r;
+
+  // ---------- light ----------
+  float cloudSh = mix(0.62, 1.0, smoothstep(0.38, 0.62, textureGrad(uNoise, P * 0.0017 + vec2(uTime * 0.0022, 0.0), dPx * 0.0017, dPy * 0.0017).b));
+  cloudSh = mix(1.0, cloudSh, uCloud * uDay);
+  float shadow = 1.0;
+  vec2 Ldir = -uKeyDir.xz / max(uKeyDir.y, 0.08);
+  for (int i = 0; i < ${MAX_SHADOWS}; i++) {
+    vec4 s = uShadows[i];
+    if (s.z <= 0.0) continue;
+    // a standing shape of height s.w throws a shadow along the light
+    vec2 a = s.xy, b = s.xy + Ldir * s.w;
+    vec2 pa = P - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+    float dd = length(pa - ba * h);
+    float soft = s.z * (0.55 + h * 1.6);
+    shadow *= 1.0 - (1.0 - smoothstep(soft * 0.35, soft, dd)) * (0.62 - 0.4 * h);
+  }
+  vec3 lamp = vec3(0.0);
+  for (int i = 0; i < ${MAX_LAMPS}; i++) {
+    vec4 l = uLamps[i];
+    if (l.w <= 0.0) continue;
+    float dd = length(P - l.xy) / l.z;
+    lamp += uLampColor * l.w * exp(-dd * dd * 3.0);
+  }
+  vec3 key = uKeyColor * cloudSh * shadow;
+  // light that makes it down into the ice
+  vec3 Lin = key * (0.3 + 0.7 * uKeyDir.y) + uAmbSky * 1.15 + lamp * 0.9;
+  vec3 white = Lin * vec3(0.8, 0.92, 1.0);
+
+  // ---------- the break-up (the ending) ----------
+  float floeEdge = 1.0, gapWater = 0.0, crackGlow = 0.0;
+  vec2 floeRnd = vec2(0.5);
+  if (uCrackR > 0.0) {
+    vec4 fl = textureGrad(uFloes, P / 150.0, dPx / 150.0, dPy / 150.0);
+    floeEdge = fl.r; floeRnd = fl.gb;
+    float reached = smoothstep(uCrackR, uCrackR - 26.0, rr);
+    float front = exp(-abs(rr - uCrackR + 12.0) * 0.06);
+    float line = 1.0 - smoothstep(0.0, 0.05, floeEdge);
+    crackGlow = line * reached * (uCrackGlow + front * 2.5);
+    gapWater = reached * (1.0 - smoothstep(uGap - 0.04, uGap, floeEdge)) * step(0.001, uGap);
+  }
+
+  // ---------- holes ----------
+  vec2 cellF = wuv * GRIDN;
+  vec2 cellI = floor(cellF);
+  vec2 cf = fract(cellF);
+  float cs = cutState(cellI);
+  bool hole = isOpen(cs);
+  bool young = cs == 2.0;
+  bool lock = cs == 4.0;
+  float wall = 0.0, wallH = 0.0;
+  if (hole) {
+    // the ice walls of the hole, seen on its far sides
+    vec2 reach = 0.62 * abs(V.xz) / max(-V.y, 0.1) / CELLM;
+    float sx = V.x > 0.0 ? 1.0 : -1.0, sz = V.z > 0.0 ? 1.0 : -1.0;
+    float dx = V.x > 0.0 ? 1.0 - cf.x : cf.x;
+    float dz = V.z > 0.0 ? 1.0 - cf.y : cf.y;
+    if (dx < reach.x && !isOpen(cutState(cellI + vec2(sx, 0.0)))) { wall = 1.0; wallH = dx / reach.x; }
+    if (dz < reach.y && !isOpen(cutState(cellI + vec2(0.0, sz)))) { float h = dz / reach.y; if (wall < 0.5 || h < wallH) wallH = h; wall = 1.0; }
+  }
+  float water = max(hole && wall < 0.5 ? 1.0 : 0.0, gapWater);
+
+  // ---------- inside the ice ----------
+  vec3 Vr = refract(V, vec3(0.0, 1.0, 0.0), 0.763);
+  vec2 par = Vr.xz / max(-Vr.y, 0.3);
+  float clear = smoothstep(0.0, 0.85, d01);                 // 0 milky shore ice, 1 black ice over the ship
+  float feat = young ? 0.1 : 1.0;                            // young ice is clear and flawless
+  vec3 hazeAlb = mix(vec3(0.075, 0.145, 0.185), vec3(0.005, 0.022, 0.036), clear);
+  // the ancient ice around the ship holds a faint blue light of its own
+  hazeAlb += vec3(0.004, 0.02, 0.036) * smoothstep(0.74, 0.95, d01);
+  hazeAlb = mix(hazeAlb, vec3(0.02, 0.07, 0.10), young ? 0.7 : 0.0);
+  float caust = 0.0;
+#ifdef CAUSTICS
+  float c1 = textureGrad(uNoise, P * 0.06 + vec2(uTime * 0.011, uTime * 0.007), dPx * 0.06, dPy * 0.06).r;
+  float c2 = textureGrad(uNoise, P * 0.047 - vec2(uTime * 0.009, -uTime * 0.012) + 0.5, dPx * 0.047, dPy * 0.047).g;
+  caust = pow(max(1.0 - abs(c1 - c2) * 2.6, 0.0), 9.0) * (0.25 + 0.75 * clear);
+#endif
+  vec3 haze = hazeAlb * Lin * (1.0 + caust * (1.1 * uDay + 0.4));
+  vec4 under = texture2D(uUnder, scr + (nB.rg - 0.5) * 0.008);
+  vec3 ice = mix(haze, under.rgb, under.a);
+
+  float sheet = 0.0;
+  for (int i = 0; i < CRACK_STEPS; i++) {
+    float t = (float(i) + 0.5) / float(CRACK_STEPS);
+    // deeper slices are sampled blurrier: the slices melt into one sheet
+    float blur = 1.0 + t * 9.0;
+    vec4 ck = textureGrad(uCracks, (P + par * t * 2.3) / 26.0, dPx / 26.0 * blur + vec2(t * 0.004, 0.0), dPy / 26.0 * blur + vec2(0.0, t * 0.004));
+    sheet += (ck.r * 1.6 + ck.g * 0.5) * (1.0 - t * 0.75);
+  }
+  sheet /= float(CRACK_STEPS);
+  vec4 ck0 = textureGrad(uCracks, P / 26.0, dPx / 26.0, dPy / 26.0);
+  float bigCrack = textureGrad(uCracks, P / 210.0 + 0.3, dPx / 210.0, dPy / 210.0).a;
+  bigCrack = bigCrack * bigCrack * bigCrack;
+
+  float bub = 0.0;
+  // bubbles come in patches, not everywhere
+  float bubPatch = smoothstep(0.5, 0.66, nA.r);
+  for (int j = 0; j < BUBBLE_STEPS; j++) {
+    float fj = float(j);
+    vec2 buv = (P + par * (0.14 + fj * 0.27)) / 17.0 + fj * vec2(0.0013, -0.0009);
+    bub += textureGrad(uBubbles, buv, dPx / 17.0 * (1.0 + fj * 0.5), dPy / 17.0 * (1.0 + fj * 0.5)).r * (1.0 - fj * 0.15);
+  }
+  bub *= bubPatch;
+  vec4 b2 = textureGrad(uBubbles, (P + par * 0.8) / 29.0 + 0.5, dPx / 29.0, dPy / 29.0);
+  vec4 b3 = textureGrad(uBubbles, (P + par * 2.4) / 71.0 + 0.21, dPx / 71.0, dPy / 71.0);
+  vec4 b0 = textureGrad(uBubbles, P / 6.1, dPx / 6.1, dPy / 6.1);
+  float milk = 1.0 - clear * 0.85;
+
+  ice += white * sheet * 0.5 * feat;                                    // the sheets of the cracks, going down
+  ice += white * (bub * 0.11 + b2.g * 0.12 * (1.0 - bubPatch)) * feat * (0.5 + 0.5 * milk);
+  ice += white * (b2.b * 0.07 + b3.b * 0.09) * milk * feat;             // cloudy white ice
+  ice += white * (ck0.r * 0.55 + ck0.g * 0.2 + ck0.b * 0.012) * feat;   // the cracks where they meet the surface
+  ice += white * bigCrack * 0.22;
+  ice = mix(ice, white * 0.32, b0.a * 0.12 * feat);                     // frost and scratches on top
+  if (young) {
+    // seams of the block that was cut here
+    float seam = 1.0 - smoothstep(0.0, 0.05, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
+    ice += white * seam * 0.25;
+  }
+  if (lock) {
+    // ancient ice that holds the hull: a pale frame that breathes
+    float e = min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y));
+    float frame = smoothstep(0.16, 0.1, e) * smoothstep(0.02, 0.06, e);
+    ice += vec3(0.35, 0.8, 1.0) * frame * (0.5 + 0.35 * sin(uTime * 1.7 + cellI.x * 1.3 + cellI.y * 0.7)) * (0.6 + Lin * 0.2);
+  }
+
+  // skate marks
+  vec2 tuv = (P - uTrailRect.xy) / uTrailRect.z + 0.5;
+  vec4 trail = (tuv.x > 0.0 && tuv.x < 1.0 && tuv.y > 0.0 && tuv.y < 1.0) ? texture2D(uTrail, tuv) : vec4(0.0);
+  float edgeFade = smoothstep(0.5, 0.42, max(abs(tuv.x - 0.5), abs(tuv.y - 0.5)));
+  trail *= edgeFade;
+  ice = mix(ice, white * 0.75, min(trail.r, 1.0) * 0.55);
+
+  // ---------- water and walls ----------
+  vec3 N = normalize(vec3((nB.r - 0.5) * 0.05 + (b0.a - 0.2) * 0.02, 1.0, (nB.g - 0.5) * 0.05));
+  vec3 base = ice;
+  float gloss = 1.0;
+  if (wall > 0.5) {
+    // cut ice: bright at the top edge, deep blue-green down at the waterline
+    vec3 wtop = white * mix(vec3(0.55, 0.8, 0.9), vec3(0.75, 0.9, 0.95), milk);
+    vec3 wlow = hazeAlb * Lin * 1.4 + vec3(0.0, 0.03, 0.04) * Lin;
+    base = mix(wtop, wlow, smoothstep(0.0, 1.0, wallH));
+    base += white * 0.35 * smoothstep(0.12, 0.0, wallH);      // the lip
+    base += white * 0.15 * step(0.9, wallH);                    // slush at the waterline
+    N = vec3(0.0, 1.0, 0.0); gloss = 0.3;
+  } else if (water > 0.0) {
+    vec2 wv = vec2(uTime * 0.05, uTime * 0.035);
+    vec4 w1 = textureGrad(uNoise, P * 0.23 + wv, dPx * 0.23, dPy * 0.23);
+    vec4 w2 = textureGrad(uNoise, P * 0.41 - wv * 1.3, dPx * 0.41, dPy * 0.41);
+    float amp = mix(0.06, 0.22, uSpring);
+    vec3 Nw = normalize(vec3((w1.r + w2.g - 1.0) * amp, 1.0, (w1.g + w2.r - 1.0) * amp));
+    vec3 deepW = mix(vec3(0.004, 0.014, 0.022), vec3(0.015, 0.10, 0.14), uSpring) * Lin;
+    // slush and chips floating in a fresh hole
+    float chips = hole ? step(0.78, w2.b) * step(0.6, nB.b) * 0.5 : 0.0;
+    vec3 wcol = mix(deepW, white * 0.7, chips);
+    base = mix(base, wcol, water);
+    N = normalize(mix(N, Nw, water));
+  }
+
+  // ---------- the sky in the ice ----------
+  vec3 R = reflect(V, N);
+  R.y = abs(R.y) + 0.001;
+  R = normalize(R);
+  vec3 refl = skyColor(R);
+  if (uUseRefl > 0.5) {
+    vec4 rc = uReflVP * vec4(vWorld.x + N.x * 14.0, 0.0, vWorld.z + N.z * 14.0, 1.0);
+    vec2 ruv = rc.xy / rc.w * 0.5 + 0.5;
+    vec4 rt = texture2D(uRefl, ruv, 0.6);
+    refl = mix(refl, rt.rgb, rt.a);
+  }
+  float ndv = max(dot(-V, N), 0.0);
+  float F = 0.022 + 0.978 * pow(1.0 - ndv, 5.0);
+  F *= gloss * (1.0 - b0.a * 0.35 * feat);
+  vec3 col = mix(base, refl, F);
+  // a wide glint of the low sun or the moon
+  float sg = pow(max(dot(R, uKeyDir), 0.0), 90.0);
+  col += key * sg * 0.35 * gloss;
+
+  // ---------- snow ----------
+  float sn = texture2D(uSnow, wuv).r;
+  float texel = WORLD / 512.0;
+  float snx = texture2D(uSnow, wuv + vec2(texel / WORLD, 0.0)).r;
+  float snz = texture2D(uSnow, wuv + vec2(0.0, texel / WORLD)).r;
+  float melt = clamp(uMelt * 1.4 - floeRnd.x * 0.4, 0.0, 1.0);
+  float sEdge = sn * (1.0 - melt) + (nB.b - 0.5) * 0.34 + (nA.g - 0.5) * 0.22;
+  float cover = smoothstep(0.3, 0.56, sEdge);
+  float dustAmt = smoothstep(0.04, 0.34, sEdge) * (0.25 + 0.3 * b0.a);
+  cover = max(cover, dustAmt * (1.0 - cover));
+  cover *= 1.0 - min(trail.r, 1.0) * (1.0 - smoothstep(0.5, 0.95, sEdge)) * 0.9;   // blades cut through thin snow
+  cover *= 1.0 - water;
+  if (wall > 0.5) cover = 0.0;
+  if (cover > 0.003) {
+    // wind-carved ripples, and banks where the snow was swept aside
+    // (the wind blows across the lake at an angle, so the ridges never line up with the way you look)
+    const vec2 WIND = vec2(0.8, 0.6);
+    const vec2 WPERP = vec2(-0.6, 0.8);
+    vec2 sw = vec2(dot(P, WPERP), dot(P, WIND));
+    vec2 suv = sw * vec2(0.15, 0.062);
+    vec2 sdx = vec2(dot(dPx, WPERP), dot(dPx, WIND)) * vec2(0.15, 0.062);
+    vec2 sdy = vec2(dot(dPy, WPERP), dot(dPy, WIND)) * vec2(0.15, 0.062);
+    float e = 0.025;
+    float h0 = textureGrad(uNoise, suv, sdx, sdy).b;
+    float hx = textureGrad(uNoise, suv + vec2(e, 0.0), sdx, sdy).b;
+    float hz = textureGrad(uNoise, suv + vec2(0.0, e), sdx, sdy).b;
+    vec2 gw = vec2(hx - h0, (hz - h0) * 0.42) * 3.4;
+    // broad drifts under the ripples
+    vec2 duv = P * 0.021;
+    float d0 = nA.g;
+    vec2 gd = vec2(textureGrad(uNoise, duv + vec2(0.03, 0.0), dPx * 0.021, dPy * 0.021).g - d0,
+                   textureGrad(uNoise, duv + vec2(0.0, 0.03), dPx * 0.021, dPy * 0.021).g - d0) * 2.2;
+    vec2 g = WPERP * gw.x + WIND * gw.y + gd;
+    g *= 1.0 / (1.0 + dist * 0.012);
+    g += vec2(snx - sn, snz - sn) * 2.4;
+    g += (nA.rb - 0.5) * 0.12;
+    vec3 Ns = normalize(vec3(-g.x, 1.0, -g.y));
+    float ndl = max(dot(Ns, uKeyDir), 0.0);
+    float rim = smoothstep(0.75, 0.3, sEdge);                 // thin snow at the edges lets the dark ice through
+    vec3 snowAlb = mix(vec3(0.93, 0.96, 1.0), vec3(0.72, 0.84, 0.95), rim * 0.6);
+    float wrap = (ndl + 0.35) / 1.35;                         // snow scatters light: no hard terminator
+    vec3 scol = snowAlb * (key * (wrap * 1.15 + 0.04) + uAmbSky * (1.2 + d0 * 0.12) + lamp * 1.2);
+    // light bleeding through the banks
+    scol += snowAlb * key * 0.12 * smoothstep(0.0, 0.5, length(g));
+    // sparkle
+    if (dist < 90.0) {
+      vec2 sgid = floor(P * 26.0);
+      float sh = h21(sgid);
+      if (sh > 0.975) {
+        vec3 fn = normalize(vec3(h21(sgid + 3.1) - 0.5, 0.55, h21(sgid + 7.7) - 0.5));
+        float gl = pow(max(dot(reflect(V, fn), uKeyDir), 0.0), 60.0);
+        scol += key * gl * 14.0 * (1.0 - dist / 90.0);
+      }
+    }
+    col = mix(col, scol, cover);
+  }
+
+  // glowing trail, target frame, ping, the cracks of the ending
+  col += uFlowColor * trail.g * 1.6;
+  if (uTarget.w >= 0.0) {
+    vec2 q = abs(P - uTarget.xy) / (uTarget.z * 0.5);
+    float m = max(q.x, q.y);
+    float frame = smoothstep(1.06, 1.0, m) * smoothstep(0.86, 0.94, m);
+    float fill = step(m, 1.0) * step((P.y - uTarget.y) / uTarget.z + 0.5, uTarget.w);
+    col += vec3(0.55, 0.95, 1.0) * (frame * 1.3 + fill * 0.35) * (0.7 + 0.3 * sin(uTime * 9.0));
+  }
+  if (uPing.w > 0.0) {
+    float pd = length(P - uPing.xy);
+    col += vec3(0.5, 0.95, 1.0) * uPing.w * (1.0 - smoothstep(0.0, 0.5, abs(pd - uPing.z))) * 1.2;
+  }
+  col += vec3(0.45, 0.92, 1.0) * crackGlow * 3.0;
+
+  // ---------- far away ----------
+  float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);
+  col = mix(col, uFogColor, fog);
+  gl_FragColor = vec4(col, 1.0);
+}`;
+
+export function createIceMaterial(uniforms: IceUniforms, q: IceQuality): THREE.ShaderMaterial {
+  const defines: Record<string, number | string> = {
+    AURORA_STEPS: q.auroraSteps, CRACK_STEPS: q.crackSteps, BUBBLE_STEPS: q.bubbleSteps,
+  };
+  if (q.caustics) defines.CAUSTICS = 1;
+  return new THREE.ShaderMaterial({ uniforms: uniforms as any, defines, vertexShader: VERT, fragmentShader: FRAG, fog: false });
+}
+
+export function createIceMesh(material: THREE.Material): THREE.Mesh {
+  const geo = new THREE.CircleGeometry(LAKE_R + 10, 96);
+  geo.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false;
+  return mesh;
+}

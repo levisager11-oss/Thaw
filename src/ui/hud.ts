@@ -1,0 +1,293 @@
+// The heads-up display while skating: coins, sled, tool, flow, compass, zone, hull, friends, build bar.
+import { LAKE_R, SHIP, SHORE, SLEDS, STATIONS, TOOLS, TRICKS, ZONE_NAMES, type StationKind } from '../core/config';
+import type { Ctx } from './ctx';
+import { button, h, icon, retrigger, setText, toggle } from './dom';
+import { bearing, fmt, relBearing, slotsUsed } from './format';
+import { TOOL_ICONS, type IconName } from './icons';
+
+const COMPASS_FOV = (100 * Math.PI) / 180; // shown to each side of straight ahead
+const RING_LEN = 2 * Math.PI * 27;
+const STATION_KEYS: StationKind[] = ['crew', 'machine', 'lamp'];
+
+interface Marker { el: HTMLElement; dist: HTMLElement | null; x: number; z: number; on: boolean; shownX: number; edge: boolean }
+
+export function createHud(ctx: Ctx) {
+  const { game } = ctx;
+  const st = game.state;
+
+  // ----- top left: coins, sled, hull -----
+  const coinNum = h('span', 'coin-num', '0');
+  const coins = h('div', 'coins', icon('coin'), coinNum);
+  const sledFill = h('div', 'sled-fill');
+  const sledBar = h('div', 'sled-bar', sledFill);
+  const sledNum = h('span', 'sled-num', '0 / 6');
+  const sled = h('div', 'sled', icon('sled'), sledBar, sledNum);
+  const hullFill = h('div', 'hull-fill');
+  const hullNum = h('span', 'hull-num');
+  const hull = h('div', 'hull hidden', icon('hull'), h('div', 'hull-bar', hullFill), hullNum);
+  const left = h('div', 'hud-left', coins, sled, hull);
+
+  // ----- top right: time, map, menu, friends -----
+  const sky = h('div', 'sky');
+  sky.innerHTML = '<svg viewBox="0 0 48 26"><path class="sky-arc" d="M4 23A20 20 0 0 1 44 23" fill="none"/><path class="sky-line" d="M1 23h46"/><circle class="sky-dot" r="3.4" cx="4" cy="23"/></svg>';
+  const skyDot = sky.querySelector('.sky-dot') as SVGCircleElement;
+  const mapBtn = button('icon-btn', [icon('map')], () => { ctx.sound('click'); ctx.open('map'); }, 'Map');
+  const menuBtn = button('icon-btn', [icon('menu')], () => { ctx.sound('click'); ctx.open('menu', 'main'); }, 'Menu');
+  const chips = h('div', 'chips');
+  const right = h('div', 'hud-right', h('div', 'hud-right-row', sky, mapBtn, menuBtn), chips);
+
+  // ----- top centre: compass and zone -----
+  const ticks = h('div', 'compass-ticks');
+  const markers = h('div', 'compass-markers');
+  const compass = h('div', 'compass', ticks, markers, h('div', 'compass-needle'));
+  const zoneName = h('div', 'zone-name');
+  const zoneSub = h('div', 'zone-sub');
+  const zone = h('div', 'zone', zoneName, zoneSub);
+  const centre = h('div', 'hud-top', compass, zone);
+
+  const mk = (cls: string, kid: HTMLElement | string, withDist: boolean): Marker => {
+    const dist = withDist ? h('span', 'mk-dist') : null;
+    const el = h('div', 'mk ' + cls, typeof kid === 'string' ? h('span', 'mk-letter', kid) : kid, dist);
+    markers.append(el);
+    return { el, dist, x: 0, z: 0, on: false, shownX: NaN, edge: false };
+  };
+  const cardinals = [mk('mk-card', 'N', false), mk('mk-card', 'E', false), mk('mk-card', 'S', false), mk('mk-card', 'W', false)];
+  const cabinMk = mk('mk-cabin', icon('cabin'), true);
+  const shipMk = mk('mk-ship', icon('ship'), true);
+  const stationMks = [0, 1, 2].map(() => mk('mk-station', h('span', 'mk-dot'), false));
+  const findMks = [0, 1, 2].map(() => mk('mk-find', icon('find'), false));
+  cabinMk.x = SHORE.x; cabinMk.z = SHORE.z; cabinMk.on = true;
+  shipMk.x = 0; shipMk.z = 0; shipMk.on = true;
+
+  // ----- bottom centre: tool, flow, speed -----
+  const toolIco = h('div', 'tool-ico');
+  const ring = h('div', 'tool-ring');
+  ring.innerHTML = `<svg viewBox="0 0 60 60"><circle class="ring-bg" cx="30" cy="30" r="27"/><circle class="ring-fg" cx="30" cy="30" r="27" stroke-dasharray="${RING_LEN.toFixed(2)}" stroke-dashoffset="${RING_LEN.toFixed(2)}" transform="rotate(-90 30 30)"/></svg>`;
+  const ringFg = ring.querySelector('.ring-fg') as SVGCircleElement;
+  const toolName = h('div', 'tool-name');
+  const flowPips: HTMLElement[] = [];
+  const flow = h('div', 'flow');
+  for (let i = 0; i < TRICKS.flowMax; i++) { const f = h('i'); const p = h('span', 'pip', f); flowPips.push(f); flow.append(p); }
+  const flowLabel = h('div', 'flow-label', 'Flow');
+  const speed = h('div', 'speed');
+  const tool = h('div', 'tool', h('div', 'tool-disc', ring, toolIco), h('div', 'tool-side', toolName, h('div', 'flow-row', flowLabel, flow), speed));
+
+  // ----- build bar and the shore prompt -----
+  const build = h('div', 'build hidden');
+  const buildBtns = {} as Record<StationKind, { el: HTMLButtonElement; n: HTMLElement; shown: number }>;
+  STATION_KEYS.forEach((kind, i) => {
+    const n = h('span', 'badge', '0');
+    const el = button('build-btn hidden', [icon(kind as IconName), h('span', 'build-name', STATIONS[kind].name), n, h('kbd', 'key', String(i + 1))], () => place(kind), 'Place ' + STATIONS[kind].name);
+    buildBtns[kind] = { el, n, shown: -1 };
+    build.append(el);
+  });
+  const prompt = button('shore-prompt hidden', [icon('cabin'), h('span', null, 'Trade'), h('kbd', 'key', 'E')], () => { ctx.sound('open'); ctx.open('shop'); }, 'Trade at the cabin');
+  const bottom = h('div', 'hud-bottom', prompt, build);
+
+  const el = h('div', 'hud', left, centre, right, bottom, tool);
+
+  function place(kind: StationKind): void {
+    if (st.player.inventory[kind] <= 0) return;
+    if (game.placeStation(kind)) ctx.sound('buy'); else ctx.sound('deny');
+  }
+
+  // ----- what is on show (so the DOM is only touched on a change) -----
+  let coinShown = st.player.coins, coinTarget = coinShown, coinText = -1;
+  let sledUsed = -1, sledCap = -1, toolShown = -1, ringShown = -1, cutting = false;
+  let flowShown = -1, speedShown = -1, hullShown = -1, zoneShown = -1, zoneT = 0, skyShown = -1, night = false;
+  let chipsKey = '', compassW = 0, pxPerRad = 1, headingShown = NaN, mapT = 0, distT = 0;
+  let promptOn = false, buildOn = false;
+
+  const measure = () => {
+    compassW = compass.clientWidth || 320;
+    pxPerRad = compassW / 2 / COMPASS_FOV;
+    ticks.style.backgroundSize = `${((Math.PI / 12) * pxPerRad * 2).toFixed(2)}px 100%`; // a long tick every 30°, a short one between
+    headingShown = NaN;
+  };
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+  ro?.observe(compass);
+  window.addEventListener('resize', measure);
+
+  const offs: (() => void)[] = [];
+  offs.push(game.bus.on('coins', () => retrigger(coins, 'pulse')));
+  offs.push(game.bus.on('sledFull', () => retrigger(sled, 'flash')));
+  offs.push(game.bus.on('zone', () => { zoneT = 3.2; }));
+  offs.push(game.bus.on('hull', () => retrigger(hull, 'pulse')));
+  offs.push(game.bus.on('blockLoaded', () => retrigger(sled, 'bump')));
+
+  function placeMarker(m: Marker, heading: number, px: number, pz: number, b?: number, leaves = b !== undefined): void {
+    if (!m.on) { if (m.shownX === m.shownX) { m.el.style.opacity = '0'; m.shownX = NaN; } return; }
+    const rel = relBearing(heading, b ?? bearing(px, pz, m.x, m.z));
+    let x = rel * pxPerRad, edge = false;
+    const lim = compassW / 2 - 26;
+    if (x > lim) { x = lim; edge = true; } else if (x < -lim) { x = -lim; edge = true; }
+    if (leaves && edge) { if (m.shownX === m.shownX) { m.el.style.opacity = '0'; m.shownX = NaN; } return; } // letters just leave
+    x = Math.round(x * 2) / 2;
+    if (x !== m.shownX) {
+      if (m.shownX !== m.shownX) m.el.style.opacity = '';
+      m.el.style.transform = `translate3d(${x}px,0,0)`; m.shownX = x;
+    }
+    if (edge !== m.edge) { m.edge = edge; m.el.classList.toggle('edge', edge); }
+  }
+
+  function frame(dt: number): void {
+    const p = st.player, b = st.body;
+
+    // coins count up
+    coinTarget = p.coins;
+    if (coinShown !== coinTarget) {
+      const d = coinTarget - coinShown;
+      coinShown = Math.abs(d) < 1 ? coinTarget : coinShown + d * Math.min(1, dt * 9);
+    }
+    const c = Math.round(coinShown);
+    if (c !== coinText) { coinText = c; coinNum.textContent = fmt(c); }
+
+    // sled
+    const used = slotsUsed(p.cargo), cap = SLEDS[Math.min(p.sled, SLEDS.length - 1)].value;
+    if (used !== sledUsed || cap !== sledCap) {
+      sledUsed = used; sledCap = cap;
+      sledBar.style.setProperty('--n', String(cap));
+      sledFill.style.width = `${Math.min(100, (used / cap) * 100)}%`;
+      sledNum.textContent = `${used} / ${cap}`;
+      toggle(sled, 'full', used >= cap);
+      toggle(sledBar, 'fine', cap > 26);
+    }
+
+    // hull
+    if (st.hullFreed !== hullShown) {
+      hullShown = st.hullFreed;
+      toggle(hull, 'hidden', hullShown <= 0);
+      hullFill.style.width = `${(hullShown / SHIP.locks) * 100}%`;
+      hullNum.textContent = `Hull freed ${hullShown} / ${SHIP.locks}`;
+    }
+
+    // tool
+    if (p.tool !== toolShown) {
+      toolShown = p.tool;
+      const def = TOOLS[Math.min(p.tool, TOOLS.length - 1)];
+      toolIco.replaceChildren(icon(TOOL_ICONS[Math.min(p.tool, TOOL_ICONS.length - 1)]));
+      toolName.textContent = def.name;
+    }
+    const prog = b.cutting ? Math.max(0, Math.min(1, b.cutProgress)) : 0;
+    const pr = Math.round(prog * 100);
+    if (pr !== ringShown) { ringShown = pr; ringFg.style.strokeDashoffset = (RING_LEN * (1 - prog)).toFixed(1); }
+    if (b.cutting !== cutting) { cutting = b.cutting; toggle(tool, 'cutting', cutting); }
+
+    // flow
+    const fl = Math.round(Math.max(0, Math.min(TRICKS.flowMax, b.flow)) * 20);
+    if (fl !== flowShown) {
+      flowShown = fl;
+      const v = fl / 20;
+      for (let i = 0; i < flowPips.length; i++) flowPips[i].style.transform = `scaleX(${Math.max(0, Math.min(1, v - i)).toFixed(2)})`;
+      toggle(tool, 'flow-on', v > 0.05);
+      toggle(tool, 'flow-hot', v >= 3);
+      flowLabel.textContent = v >= 1 ? `Flow ×${Math.floor(v) + 1}` : 'Flow';
+    }
+    const sp = Math.round(b.speed * 3.6);
+    if (sp !== speedShown) { speedShown = sp; speed.textContent = `${sp} km/h`; }
+
+    // zone name fades in when the ice under the skater changes
+    if (st.zone !== zoneShown && st.zone > 0) {
+      const first = zoneShown < 0;
+      zoneShown = st.zone;
+      zoneName.textContent = ZONE_NAMES[st.zone] ?? '';
+      zoneSub.textContent = `Depth ${st.zone} of 5` + (TOOLS[Math.min(p.tool, TOOLS.length - 1)].reach < st.zone ? ' · deeper than your tool reaches' : '');
+      if (!first) zoneT = Math.max(zoneT, 3.2);
+    }
+    if (zoneT > 0) { zoneT -= dt; toggle(zone, 'show', zoneT > 0); }
+
+    // time of day
+    const t = ((st.lake.time % 1) + 1) % 1;
+    const tq = Math.round(t * 400);
+    if (tq !== skyShown) {
+      skyShown = tq;
+      const half = t < 0.5 ? t / 0.5 : (t - 0.5) / 0.5;
+      const a = Math.PI * (1 - half);
+      skyDot.setAttribute('cx', (24 + Math.cos(a) * 20).toFixed(1));
+      skyDot.setAttribute('cy', (23 - Math.sin(a) * 20).toFixed(1));
+      const n = t >= 0.5;
+      if (n !== night) { night = n; toggle(sky, 'night', n); }
+    }
+
+    // friends
+    if (st.remotes.size > 0 || chipsKey) {
+      let key = '';
+      for (const r of st.remotes.values()) key += r.id + ':' + r.name + ':' + r.color + '|';
+      if (key !== chipsKey) {
+        chipsKey = key;
+        ctx.root.style.setProperty('--chips', String(st.remotes.size)); // pop-ups on the right start below the names
+        chips.replaceChildren();
+        for (const r of st.remotes.values()) {
+          const dot = h('i', 'chip-dot');
+          dot.style.background = '#' + (r.color >>> 0).toString(16).padStart(6, '0').slice(-6);
+          chips.append(h('div', 'chip', dot, h('span', null, r.name || 'Skater')));
+        }
+      }
+    }
+
+    // compass
+    if (!compassW) measure();
+    mapT -= dt;
+    if (mapT <= 0) {
+      mapT = 0.3;
+      const info = game.mapInfo();
+      nearest(info.stations, stationMks, b.x, b.z, 9999);
+      nearest(info.finds, findMks, b.x, b.z, 260);
+    }
+    const hd = b.heading;
+    if (Math.abs(hd - headingShown) > 0.0015 || headingShown !== headingShown || mapT === 0.3) {
+      headingShown = hd;
+      ticks.style.backgroundPositionX = `${(compassW / 2 - hd * pxPerRad).toFixed(1)}px`;
+      for (let i = 0; i < 4; i++) { cardinals[i].on = true; placeMarker(cardinals[i], hd, b.x, b.z, (i * Math.PI) / 2); }
+      placeMarker(cabinMk, hd, b.x, b.z);
+      placeMarker(shipMk, hd, b.x, b.z);
+      for (const m of stationMks) placeMarker(m, hd, b.x, b.z, undefined, true);
+      for (const m of findMks) placeMarker(m, hd, b.x, b.z, undefined, true);
+    }
+    distT -= dt;
+    if (distT <= 0) {
+      distT = 0.25;
+      setText(cabinMk.dist!, metres(Math.hypot(SHORE.x - b.x, SHORE.z - b.z)));
+      setText(shipMk.dist!, metres(Math.hypot(b.x, b.z)));
+    }
+
+    // the shore prompt and the build bar
+    const wantPrompt = st.nearShore && ctx.panel === 'none';
+    if (wantPrompt !== promptOn) { promptOn = wantPrompt; toggle(prompt, 'hidden', !promptOn); }
+    let any = false;
+    for (const kind of STATION_KEYS) {
+      const n = p.inventory[kind] | 0, bb = buildBtns[kind];
+      if (n !== bb.shown) { bb.shown = n; bb.n.textContent = String(n); toggle(bb.el, 'hidden', n <= 0); }
+      if (n > 0) any = true;
+    }
+    if (any !== buildOn) { buildOn = any; toggle(build, 'hidden', !any); }
+  }
+
+  function nearest(list: { x: number; z: number }[], into: Marker[], px: number, pz: number, maxD: number): void {
+    // the few closest ones; lists are short (stations) or a few hundred (finds), and this runs 3 times a second
+    const best: number[] = [], bestD: number[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const d = Math.hypot(list[i].x - px, list[i].z - pz);
+      if (d > maxD || d < 3) continue;
+      let k = best.length;
+      while (k > 0 && bestD[k - 1] > d) k--;
+      if (k < into.length) { best.splice(k, 0, i); bestD.splice(k, 0, d); if (best.length > into.length) { best.pop(); bestD.pop(); } }
+    }
+    for (let k = 0; k < into.length; k++) {
+      const m = into[k];
+      if (k < best.length) { m.on = true; m.x = list[best[k]].x; m.z = list[best[k]].z; } else m.on = false;
+    }
+  }
+
+  return {
+    el, frame, place,
+    /** After a jump in coins that should not count up (a new game). */
+    snapCoins() { coinShown = st.player.coins; },
+    dispose() { ro?.disconnect(); window.removeEventListener('resize', measure); offs.forEach((f) => f()); },
+  };
+}
+
+function metres(d: number): string {
+  if (d > LAKE_R * 3) return '';
+  return d < 1000 ? `${Math.round(d / 5) * 5} m` : `${(d / 1000).toFixed(1)} km`;
+}
