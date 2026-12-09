@@ -214,7 +214,7 @@ export function computeDaylight(out: Daylight, time: number, spring: number): Da
     out.keyColor.copy(out.sunColor).multiplyScalar(sunUp);
   } else {
     out.keyDir.copy(out.moonDir);
-    out.keyColor.copy(out.moonColor).multiplyScalar(0.32 * THREE.MathUtils.smoothstep(out.moonDir.y, -0.05, 0.25) * out.night);
+    out.keyColor.copy(out.moonColor).multiplyScalar(0.21 * THREE.MathUtils.smoothstep(out.moonDir.y, -0.05, 0.25) * out.night);
   }
   if (out.keyDir.y < 0.06) { out.keyDir.y = 0.06; out.keyDir.normalize(); }
   out.ambientSky.copy(out.zenith).lerp(out.horizon, 0.4).multiplyScalar(0.9);
@@ -222,7 +222,7 @@ export function computeDaylight(out: Daylight, time: number, spring: number): Da
   const lum = out.ambientSky.r * 0.3 + out.ambientSky.g * 0.5 + out.ambientSky.b * 0.2;
   cb.setRGB(lum * 0.9, lum, lum * 1.12); out.ambientSky.lerp(cb, 0.35);
   // the aurora tints the night
-  cb.setRGB(0.05, 0.42, 0.24); out.ambientSky.add(cb.multiplyScalar(0.22 * out.aurora));
+  cb.setRGB(0.05, 0.36, 0.26); out.ambientSky.add(cb.multiplyScalar(0.11 * out.aurora));
   cb.setRGB(0.02, 0.03, 0.06); out.ambientSky.add(cb);
   out.ambientGround.copy(out.horizon).multiplyScalar(0.35).add(cb.setRGB(0.01, 0.015, 0.03));
   out.fog.copy(out.horizon).lerp(out.zenith, 0.3);

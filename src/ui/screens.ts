@@ -11,12 +11,15 @@ export function createIntro(ctx: Ctx) {
   const { game } = ctx;
   const st = game.state;
 
+  // T is frozen solid, W has melted and is growing: the title already tells the story
   const title = h('h1', 'title');
-  for (const ch of 'THAW') title.append(h('span', null, ch));
+  const sprout = h('span', 'sprout');
+  sprout.innerHTML = '<svg viewBox="0 0 40 52"><path class="sp-stem" d="M20 52C20 40 20 32 20 22"/><path class="sp-leaf a" d="M20 30C8 32 3 22 5 10 17 10 22 18 20 30Z"/><path class="sp-leaf b" d="M20 22C21 10 29 3 38 4 38 15 31 23 20 22Z"/></svg>';
+  [...'THAW'].forEach((ch, i) => title.append(h('span', 'tl tl' + i, ch, i === 0 ? h('i', 'icicles') : null, i === 3 ? sprout : null, i === 3 ? h('i', 'drip') : null)));
   title.setAttribute('aria-label', 'Thaw');
-  const lines = INTRO.map((t) => h('p', 'intro-line', t));
+  const lines = INTRO.map((t, i) => h('p', 'intro-line' + (i === INTRO.length - 1 ? ' last' : ''), h('span', null, t)));
   const startLabel = h('span', null, 'Start skating');
-  const start = button('btn primary big', [startLabel], () => begin());
+  const start = button('btn primary big', [startLabel, icon('play')], () => begin());
   const code = h('input', 'text code-in');
   code.type = 'text'; code.maxLength = 12; code.placeholder = 'CODE'; code.autocomplete = 'off'; code.spellcheck = false;
   code.setAttribute('aria-label', 'Room code'); code.setAttribute('autocapitalize', 'characters');

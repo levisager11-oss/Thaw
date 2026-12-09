@@ -1,6 +1,6 @@
 // Touch controls: a stick that appears under the left thumb, and Tool / Drift / Jump on the right.
 import type { Ctx } from './ctx';
-import { h, icon } from './dom';
+import { crystal, h, icon } from './dom';
 import { TOOL_ICONS } from './icons';
 
 const STICK_R = 58;      // px the knob travels
@@ -10,10 +10,10 @@ export function createTouch(ctx: Ctx) {
   const touch = ctx.game.touch;
 
   const knob = h('div', 'stick-knob');
-  const base = h('div', 'stick-base', knob);
+  const base = h('div', 'stick-base', h('i', 'sb-n'), h('i', 'sb-e'), h('i', 'sb-s'), h('i', 'sb-w'), knob);
   const zone = h('div', 'stick-zone', base);
   const toolIco = h('span', 'tb-ico');
-  const toolBtn = h('div', 'tbtn tbtn-tool', toolIco, h('span', 'tb-label', 'Tool'));
+  const toolBtn = h('div', 'tbtn tbtn-tool', crystal(toolIco, 'tb-crystal'), h('span', 'tb-label', 'Tool'));
   const driftBtn = h('div', 'tbtn tbtn-drift', icon('drift'), h('span', 'tb-label', 'Drift'));
   const jumpBtn = h('div', 'tbtn tbtn-jump', icon('jump'), h('span', 'tb-label', 'Jump'));
   const buttons = h('div', 'tbtns', driftBtn, jumpBtn, toolBtn);

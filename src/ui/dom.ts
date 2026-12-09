@@ -43,3 +43,20 @@ export function retrigger(e: HTMLElement, cls: string): void {
 }
 
 export function clear(e: HTMLElement): void { while (e.firstChild) e.removeChild(e.firstChild); }
+
+/** The brass coin: a struck token with a snowflake on it. `sm` for small ones (prices, pop-ups). */
+export function coinToken(size: '' | 'sm' = ''): HTMLSpanElement {
+  const c = document.createElement('span');
+  c.className = 'coin-tok' + (size ? ' ' + size : '');
+  c.setAttribute('aria-hidden', 'true');
+  c.append(icon('flake'));
+  return c;
+}
+
+/** A hexagonal crystal with an icon in it (tools, shop cards, finds). */
+export function crystal(ico: HTMLElement | null, cls = ''): HTMLSpanElement {
+  const c = document.createElement('span');
+  c.className = 'crystal ' + cls;
+  if (ico) c.append(ico);
+  return c;
+}

@@ -1,12 +1,13 @@
 // The heads-up display while skating: coins, sled, tool, flow, compass, zone, hull, friends, build bar.
 import { LAKE_R, SHIP, SHORE, SLEDS, STATIONS, TOOLS, TRICKS, ZONE_NAMES, type StationKind } from '../core/config';
 import type { Ctx } from './ctx';
-import { button, h, icon, retrigger, setText, toggle } from './dom';
+import { button, coinToken, crystal, h, icon, retrigger, setText, toggle } from './dom';
 import { bearing, fmt, relBearing, slotsUsed } from './format';
 import { TOOL_ICONS, type IconName } from './icons';
 
 const COMPASS_FOV = (100 * Math.PI) / 180; // shown to each side of straight ahead
-const RING_LEN = 2 * Math.PI * 27;
+const HEX = 'M40 3 77 24 77 68 40 89 3 68 3 24Z';
+const DEP_CAP = 16;   // up to this many slots the sled is drawn as little ice blocks, above it as a bar
 const STATION_KEYS: StationKind[] = ['crew', 'machine', 'lamp'];
 
 interface Marker { el: HTMLElement; dist: HTMLElement | null; x: number; z: number; on: boolean; shownX: number; edge: boolean }
@@ -16,21 +17,23 @@ export function createHud(ctx: Ctx) {
   const st = game.state;
 
   // ----- top left: coins, sled, hull -----
+  const coinTok = coinToken();
   const coinNum = h('span', 'coin-num', '0');
-  const coins = h('div', 'coins', icon('coin'), coinNum);
+  const coins = h('div', 'coins', coinTok, h('span', 'coin-plate', coinNum));
+  const sledNum = h('span', 'sled-num', '0/6');
+  const cubes = h('div', 'sled-cubes');
   const sledFill = h('div', 'sled-fill');
   const sledBar = h('div', 'sled-bar', sledFill);
-  const sledNum = h('span', 'sled-num', '0 / 6');
-  const sled = h('div', 'sled', icon('sled'), sledBar, sledNum);
+  const sled = h('div', 'sled', h('div', 'sled-head', icon('sled'), h('span', 'sled-label', 'Sled'), sledNum), cubes, sledBar);
   const hullFill = h('div', 'hull-fill');
   const hullNum = h('span', 'hull-num');
-  const hull = h('div', 'hull hidden', icon('hull'), h('div', 'hull-bar', hullFill), hullNum);
+  const hull = h('div', 'hull hidden', h('div', 'hull-ship', hullFill), h('div', 'hull-text', h('span', 'hull-label', 'Hull'), hullNum));
   const left = h('div', 'hud-left', coins, sled, hull);
 
   // ----- top right: time, map, menu, friends -----
   const sky = h('div', 'sky');
-  sky.innerHTML = '<svg viewBox="0 0 48 26"><path class="sky-arc" d="M4 23A20 20 0 0 1 44 23" fill="none"/><path class="sky-line" d="M1 23h46"/><circle class="sky-dot" r="3.4" cx="4" cy="23"/></svg>';
-  const skyDot = sky.querySelector('.sky-dot') as SVGCircleElement;
+  sky.innerHTML = '<svg viewBox="0 0 60 36"><path class="sky-arc" d="M6 30A24 24 0 0 1 54 30" fill="none"/><path class="sky-line" d="M2 30h56"/><g class="sky-dot" transform="translate(6 30)"><g class="sun"><circle r="5.2"/><path d="M0-9v3M0 6v3M-9 0h3M6 0h3M-6.400-6.400l2.100 2.100M4.300 4.300l2.100 2.100M6.400-6.400l-2.100 2.100M-4.300 4.300l-2.100 2.100"/></g><path class="moon" d="M3.600 5.200A6.400 6.400 0 0 1-3.800-5.400 6.400 6.400 0 1 0 3.600 5.200z"/></g></svg>';
+  const skyDot = sky.querySelector('.sky-dot') as SVGGElement;
   const mapBtn = button('icon-btn', [icon('map')], () => { ctx.sound('click'); ctx.open('map'); }, 'Map');
   const menuBtn = button('icon-btn', [icon('menu')], () => { ctx.sound('click'); ctx.open('menu', 'main'); }, 'Menu');
   const chips = h('div', 'chips');
@@ -39,15 +42,18 @@ export function createHud(ctx: Ctx) {
   // ----- top centre: compass and zone -----
   const ticks = h('div', 'compass-ticks');
   const markers = h('div', 'compass-markers');
-  const compass = h('div', 'compass', ticks, markers, h('div', 'compass-needle'));
+  const compass = h('div', 'compass', h('div', 'compass-ribbon', ticks), markers, h('div', 'compass-needle'));
   const zoneName = h('div', 'zone-name');
   const zoneSub = h('div', 'zone-sub');
-  const zone = h('div', 'zone', zoneName, zoneSub);
+  const coreSegs = [1, 2, 3, 4, 5].map((n) => h('i', 'l' + n));
+  const core = h('div', 'core', ...coreSegs);
+  const zone = h('div', 'zone', core, h('div', 'zone-text', zoneName, zoneSub));
   const centre = h('div', 'hud-top', compass, zone);
 
   const mk = (cls: string, kid: HTMLElement | string, withDist: boolean): Marker => {
     const dist = withDist ? h('span', 'mk-dist') : null;
-    const el = h('div', 'mk ' + cls, typeof kid === 'string' ? h('span', 'mk-letter', kid) : kid, dist);
+    const body = typeof kid === 'string' ? h('span', 'mk-letter', kid) : kid;
+    const el = h('div', 'mk ' + cls, cls === 'mk-cabin' || cls === 'mk-ship' ? h('span', 'mk-flag', body) : body, dist);
     markers.append(el);
     return { el, dist, x: 0, z: 0, on: false, shownX: NaN, edge: false };
   };
@@ -55,22 +61,23 @@ export function createHud(ctx: Ctx) {
   const cabinMk = mk('mk-cabin', icon('cabin'), true);
   const shipMk = mk('mk-ship', icon('ship'), true);
   const stationMks = [0, 1, 2].map(() => mk('mk-station', h('span', 'mk-dot'), false));
-  const findMks = [0, 1, 2].map(() => mk('mk-find', icon('find'), false));
+  const findMks = [0, 1, 2].map(() => mk('mk-find', h('span', 'mk-gem'), false));
   cabinMk.x = SHORE.x; cabinMk.z = SHORE.z; cabinMk.on = true;
   shipMk.x = 0; shipMk.z = 0; shipMk.on = true;
 
-  // ----- bottom centre: tool, flow, speed -----
+  // ----- bottom centre: tool, speed, flow -----
   const toolIco = h('div', 'tool-ico');
   const ring = h('div', 'tool-ring');
-  ring.innerHTML = `<svg viewBox="0 0 60 60"><circle class="ring-bg" cx="30" cy="30" r="27"/><circle class="ring-fg" cx="30" cy="30" r="27" stroke-dasharray="${RING_LEN.toFixed(2)}" stroke-dashoffset="${RING_LEN.toFixed(2)}" transform="rotate(-90 30 30)"/></svg>`;
-  const ringFg = ring.querySelector('.ring-fg') as SVGCircleElement;
+  ring.innerHTML = `<svg viewBox="0 0 80 92"><defs><linearGradient id="thaw-aur" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7dffb2"/><stop offset="1" stop-color="#b48cff"/></linearGradient></defs><path class="ring-bg" d="${HEX}"/><path class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" d="${HEX}"/></svg>`;
+  const ringFg = ring.querySelector('.ring-fg') as SVGPathElement;
   const toolName = h('div', 'tool-name');
-  const flowPips: HTMLElement[] = [];
-  const flow = h('div', 'flow');
-  for (let i = 0; i < TRICKS.flowMax; i++) { const f = h('i'); const p = h('span', 'pip', f); flowPips.push(f); flow.append(p); }
+  const flowFill = h('div', 'flow-fill');
+  const flowBar = h('div', 'flow-bar', h('div', 'flow-glow'), h('div', 'flow-clip', flowFill, h('i', 'flow-sheen')));
   const flowLabel = h('div', 'flow-label', 'Flow');
-  const speed = h('div', 'speed');
-  const tool = h('div', 'tool', h('div', 'tool-disc', ring, toolIco), h('div', 'tool-side', toolName, h('div', 'flow-row', flowLabel, flow), speed));
+  const flow = h('div', 'flow', flowLabel, flowBar);
+  const speedNum = h('span', 'speed-num', '0');
+  const speed = h('div', 'speed', speedNum, h('span', 'speed-unit', 'km/h'));
+  const tool = h('div', 'tool', h('div', 'tool-disc', ring, crystal(toolIco)), h('div', 'tool-side', toolName, speed, flow));
 
   // ----- build bar and the shore prompt -----
   const build = h('div', 'build hidden');
@@ -81,7 +88,7 @@ export function createHud(ctx: Ctx) {
     buildBtns[kind] = { el, n, shown: -1 };
     build.append(el);
   });
-  const prompt = button('shore-prompt hidden', [icon('cabin'), h('span', null, 'Trade'), h('kbd', 'key', 'E')], () => { ctx.sound('open'); ctx.open('shop'); }, 'Trade at the cabin');
+  const prompt = button('shore-prompt hidden', [icon('cabin'), h('span', 'prompt-text', 'Trade'), h('kbd', 'key', 'E')], () => { ctx.sound('open'); ctx.open('shop'); }, 'Trade at the cabin');
   const bottom = h('div', 'hud-bottom', prompt, build);
 
   const el = h('div', 'hud', left, centre, right, bottom, tool);
@@ -93,8 +100,9 @@ export function createHud(ctx: Ctx) {
 
   // ----- what is on show (so the DOM is only touched on a change) -----
   let coinShown = st.player.coins, coinTarget = coinShown, coinText = -1;
-  let sledUsed = -1, sledCap = -1, toolShown = -1, ringShown = -1, cutting = false;
-  let flowShown = -1, speedShown = -1, hullShown = -1, zoneShown = -1, zoneT = 0, skyShown = -1, night = false;
+  let sledUsed = -1, sledCap = -1, sledSig = -1, sledCubes = 0, toolShown = -1, ringShown = -1, cutting = false;
+  const cubeEls: HTMLElement[] = [], cubeCls: string[] = [];
+  let flowShown = -1, multShown = 0, speedShown = -1, hullShown = -1, zoneShown = -1, zoneT = 0, skyShown = -1, night = false;
   let chipsKey = '', compassW = 0, pxPerRad = 1, headingShown = NaN, mapT = 0, distT = 0;
   let promptOn = false, buildOn = false;
 
@@ -109,7 +117,12 @@ export function createHud(ctx: Ctx) {
   window.addEventListener('resize', measure);
 
   const offs: (() => void)[] = [];
-  offs.push(game.bus.on('coins', () => retrigger(coins, 'pulse')));
+  let landT = 0;
+  offs.push(game.bus.on('coins', (e) => {
+    if (e.amount <= 0 || e.reason === 'offline') return;
+    window.clearTimeout(landT);
+    landT = window.setTimeout(() => retrigger(coins, 'pulse'), 760);   // when the flying number lands
+  }));
   offs.push(game.bus.on('sledFull', () => retrigger(sled, 'flash')));
   offs.push(game.bus.on('zone', () => { zoneT = 3.2; }));
   offs.push(game.bus.on('hull', () => retrigger(hull, 'pulse')));
@@ -142,23 +155,46 @@ export function createHud(ctx: Ctx) {
     const c = Math.round(coinShown);
     if (c !== coinText) { coinText = c; coinNum.textContent = fmt(c); }
 
-    // sled
+    // sled: little ice blocks in slots, tinted by the zone they were cut in (finds in amber); a bar when it is huge
     const used = slotsUsed(p.cargo), cap = SLEDS[Math.min(p.sled, SLEDS.length - 1)].value;
-    if (used !== sledUsed || cap !== sledCap) {
-      sledUsed = used; sledCap = cap;
-      sledBar.style.setProperty('--n', String(cap));
-      sledFill.style.width = `${Math.min(100, (used / cap) * 100)}%`;
-      sledNum.textContent = `${used} / ${cap}`;
+    let sig = used * 7 + 3;
+    for (let i = 0; i < p.cargo.length; i++) { const c = p.cargo[i]; sig = (sig * 31 + (c.kind === 'find' ? 9 : c.zone) * 5 + c.slots) | 0; }
+    if (cap !== sledCap) {
+      sledCap = cap;
+      const asCubes = cap <= DEP_CAP;
+      toggle(sled, 'bar', !asCubes);
+      sledCubes = asCubes ? cap : 0;
+      cubes.replaceChildren(); cubeEls.length = 0; cubeCls.length = 0;
+      cubes.style.setProperty('--cols', String(cap <= 8 ? cap : cap <= 12 ? Math.ceil(cap / 2) : 8));
+      for (let i = 0; i < sledCubes; i++) { const c = h('i', 'e'); cubeEls.push(c); cubeCls.push('e'); cubes.append(c); }
+      sledSig = -1; sledUsed = -1;
+    }
+    if (used !== sledUsed || sig !== sledSig) {
+      const grew = used > sledUsed && sledUsed >= 0;
+      sledUsed = used; sledSig = sig;
+      sledNum.textContent = `${used}/${cap}`;
       toggle(sled, 'full', used >= cap);
-      toggle(sledBar, 'fine', cap > 26);
+      if (sledCubes) {
+        let k = 0;
+        for (const c of p.cargo) {
+          const cls = c.kind === 'find' ? 'f' : 'z' + Math.max(1, Math.min(5, c.zone | 0));
+          for (let n = 0; n < c.slots && k < sledCubes; n++, k++) {
+            if (cubeCls[k] !== cls) { cubeEls[k].className = cls + (grew && cubeCls[k] === 'e' ? ' new' : ''); cubeCls[k] = cls; }
+          }
+        }
+        for (; k < sledCubes; k++) if (cubeCls[k] !== 'e') { cubeEls[k].className = 'e'; cubeCls[k] = 'e'; }
+      } else {
+        sledFill.style.transform = `scaleX(${Math.min(1, used / cap).toFixed(3)})`;
+      }
     }
 
     // hull
     if (st.hullFreed !== hullShown) {
       hullShown = st.hullFreed;
       toggle(hull, 'hidden', hullShown <= 0);
-      hullFill.style.width = `${(hullShown / SHIP.locks) * 100}%`;
-      hullNum.textContent = `Hull freed ${hullShown} / ${SHIP.locks}`;
+      hullFill.style.transform = `scaleX(${Math.min(1, hullShown / SHIP.locks).toFixed(3)})`;
+      hullNum.textContent = `${hullShown}/${SHIP.locks}`;
+      hull.setAttribute('aria-label', `Hull freed ${hullShown} of ${SHIP.locks}`);
     }
 
     // tool
@@ -170,28 +206,35 @@ export function createHud(ctx: Ctx) {
     }
     const prog = b.cutting ? Math.max(0, Math.min(1, b.cutProgress)) : 0;
     const pr = Math.round(prog * 100);
-    if (pr !== ringShown) { ringShown = pr; ringFg.style.strokeDashoffset = (RING_LEN * (1 - prog)).toFixed(1); }
+    if (pr !== ringShown) { ringShown = pr; ringFg.style.strokeDashoffset = (100 * (1 - prog)).toFixed(1); }
     if (b.cutting !== cutting) { cutting = b.cutting; toggle(tool, 'cutting', cutting); }
 
-    // flow
+    // flow: an aurora ribbon that heats up
     const fl = Math.round(Math.max(0, Math.min(TRICKS.flowMax, b.flow)) * 20);
     if (fl !== flowShown) {
       flowShown = fl;
       const v = fl / 20;
-      for (let i = 0; i < flowPips.length; i++) flowPips[i].style.transform = `scaleX(${Math.max(0, Math.min(1, v - i)).toFixed(2)})`;
+      flowFill.style.transform = `scaleX(${(v / TRICKS.flowMax).toFixed(3)})`;
       toggle(tool, 'flow-on', v > 0.05);
+      toggle(tool, 'flow-warm', v >= 2);
       toggle(tool, 'flow-hot', v >= 3);
-      flowLabel.textContent = v >= 1 ? `Flow ×${Math.floor(v) + 1}` : 'Flow';
+      toggle(tool, 'flow-max', v >= TRICKS.flowMax - 0.25);
+      const mult = v >= 1 ? Math.floor(v) + 1 : 0;
+      setText(flowLabel, mult ? `Flow ×${mult}` : 'Flow');
+      if (mult !== multShown) { if (mult > multShown) retrigger(flowLabel, 'bump'); multShown = mult; }
     }
     const sp = Math.round(b.speed * 3.6);
-    if (sp !== speedShown) { speedShown = sp; speed.textContent = `${sp} km/h`; }
+    if (sp !== speedShown) { speedShown = sp; speedNum.textContent = String(sp); }
 
     // zone name fades in when the ice under the skater changes
     if (st.zone !== zoneShown && st.zone > 0) {
       const first = zoneShown < 0;
       zoneShown = st.zone;
       zoneName.textContent = ZONE_NAMES[st.zone] ?? '';
-      zoneSub.textContent = `Depth ${st.zone} of 5` + (TOOLS[Math.min(p.tool, TOOLS.length - 1)].reach < st.zone ? ' · deeper than your tool reaches' : '');
+      const tooDeep = TOOLS[Math.min(p.tool, TOOLS.length - 1)].reach < st.zone;
+      zoneSub.textContent = `Depth ${st.zone} of 5` + (tooDeep ? ' · deeper than your tool reaches' : '');
+      toggle(zone, 'deep', tooDeep);
+      for (let i = 0; i < 5; i++) { coreSegs[i].className = 'l' + (i + 1) + (i + 1 === st.zone ? ' on' : i + 1 < st.zone ? ' past' : ''); }
       if (!first) zoneT = Math.max(zoneT, 3.2);
     }
     if (zoneT > 0) { zoneT -= dt; toggle(zone, 'show', zoneT > 0); }
@@ -203,8 +246,7 @@ export function createHud(ctx: Ctx) {
       skyShown = tq;
       const half = t < 0.5 ? t / 0.5 : (t - 0.5) / 0.5;
       const a = Math.PI * (1 - half);
-      skyDot.setAttribute('cx', (24 + Math.cos(a) * 20).toFixed(1));
-      skyDot.setAttribute('cy', (23 - Math.sin(a) * 20).toFixed(1));
+      skyDot.setAttribute('transform', `translate(${(30 + Math.cos(a) * 24).toFixed(1)} ${(30 - Math.sin(a) * 24).toFixed(1)})`);
       const n = t >= 0.5;
       if (n !== night) { night = n; toggle(sky, 'night', n); }
     }
@@ -283,7 +325,7 @@ export function createHud(ctx: Ctx) {
     el, frame, place,
     /** After a jump in coins that should not count up (a new game). */
     snapCoins() { coinShown = st.player.coins; },
-    dispose() { ro?.disconnect(); window.removeEventListener('resize', measure); offs.forEach((f) => f()); },
+    dispose() { window.clearTimeout(landT); ro?.disconnect(); window.removeEventListener('resize', measure); offs.forEach((f) => f()); },
   };
 }
 

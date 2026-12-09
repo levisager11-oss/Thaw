@@ -1,6 +1,6 @@
-// Every icon of the interface, drawn here as inline SVG (24 × 24, thin strokes in the text colour).
+// Every icon of the interface, drawn here as inline SVG (24 × 24, chunky strokes in the text colour).
 const s = (body: string) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
 export const ICONS = {
   coin: s('<circle cx="12" cy="12" r="8.2"/><path d="M12 7.6v8.8M9.6 9.8c.5-1 1.4-1.4 2.6-1.4 1.400 0 2.300.7 2.300 1.700 0 2.400-5 1.200-5 3.800 0 1 1 1.800 2.600 1.800 1.200 0 2.200-.5 2.700-1.500" stroke-width="1.3"/>'),
@@ -37,7 +37,9 @@ export const ICONS = {
   play: s('<path d="M8 5.500v13l10.500-6.500z"/>'),
   sun: s('<circle cx="12" cy="12" r="3.600"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>'),
   moon: s('<path d="M19 14.500A7.500 7.500 0 0 1 9.500 5a7.500 7.500 0 1 0 9.500 9.500z"/>'),
-  find: s('<path d="M12 4 19 12l-7 8-7-8z"/>'),
+  find: s('<path d="M12 3.500 20 12l-8 8.500L4 12z"/><path d="M4 12h16M9 12l3-8.500 3 8.500-3 8.500z" stroke-width="1.300"/>'),
+  alert: s('<path d="M12 3.500 21.500 20h-19z"/><path d="M12 10v4.500M12 17.400v.2" stroke-width="2.600"/>'),
+  bolt: s('<path d="M13 2.500 5 13.500h6L10 21.500l9-12h-6.500z"/>'),
   flake: s('<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9"/><path d="M9.800 4.800 12 7l2.200-2.200M9.800 19.200 12 17l2.200 2.200" stroke-width="1.200"/>'),
   hull: s('<path d="M3.500 9.500h17c-.5 5-3.500 8.500-8.500 8.500s-8-3.500-8.500-8.500z"/><path d="M8 13.500l1.500-2 1.500 2 1.500-2 1.500 2 1.500-2" stroke-width="1.200"/>'),
 } as const;

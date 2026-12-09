@@ -128,7 +128,7 @@ void main() {
     float reached = smoothstep(uCrackR, uCrackR - 26.0, rr);
     float front = exp(-abs(rr - uCrackR + 12.0) * 0.06);
     float line = 1.0 - smoothstep(0.0, 0.05, floeEdge);
-    crackGlow = line * reached * (uCrackGlow + front * 2.5);
+    crackGlow = line * reached * (uCrackGlow + front * 1.8);
     gapWater = reached * (1.0 - smoothstep(uGap - 0.04, uGap, floeEdge)) * step(0.001, uGap);
   }
 
@@ -338,7 +338,7 @@ void main() {
     float pd = length(P - uPing.xy);
     col += vec3(0.5, 0.95, 1.0) * uPing.w * (1.0 - smoothstep(0.0, 0.5, abs(pd - uPing.z))) * 1.2;
   }
-  col += vec3(0.45, 0.92, 1.0) * crackGlow * 3.0;
+  col += vec3(0.45, 0.92, 1.0) * crackGlow * 1.2;
 
   // ---------- far away ----------
   float fog = 1.0 - exp(-uFogDensity * uFogDensity * dist * dist);

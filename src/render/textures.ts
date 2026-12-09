@@ -172,9 +172,13 @@ export function makeFloes(aniso: number, n = 512): THREE.DataTexture {
   const v = voronoi(n, 6, 314, 0.95);
   const warp = tileFbm(n, 8, 60, 3), warp2 = tileFbm(n, 8, 61, 3);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const wx = Math.round(x + (warp[y * n + x] - 0.5) * 22 + n) % n, wy = Math.round(y + (warp2[y * n + x] - 0.5) * 22 + n) % n;
-    const j = wy * n + wx, i = (y * n + x) * 4;
-    data[i] = Math.min(255, v.edge[j] * 2.6 * 255);
+    const fx = x + (warp[y * n + x] - 0.5) * 22 + n, fy = y + (warp2[y * n + x] - 0.5) * 22 + n;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const xa = x0 % n, xb = (x0 + 1) % n, ya = y0 % n, yb = (y0 + 1) % n;
+    // the distance to the floe's edge, read smoothly so the gaps open along clean lines
+    const e = (v.edge[ya * n + xa] * (1 - tx) + v.edge[ya * n + xb] * tx) * (1 - ty) + (v.edge[yb * n + xa] * (1 - tx) + v.edge[yb * n + xb] * tx) * ty;
+    const j = (ty < 0.5 ? ya : yb) * n + (tx < 0.5 ? xa : xb), i = (y * n + x) * 4;
+    data[i] = Math.min(255, e * 2.6 * 255);
     data[i + 1] = hash2(v.id1[j], 1, 9) * 255;
     data[i + 2] = hash2(v.id1[j], 2, 9) * 255;
     data[i + 3] = 255;

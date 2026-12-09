@@ -50,6 +50,7 @@ export class GameView {
   private lastTool = -1; private lastSled = -1; private cargoKey = '';
   private lastSpring = -1;
   braking = false;
+  private rigging: THREE.Object3D | null = null;
 
   constructor(canvas: HTMLCanvasElement, private state: GameState, private world: World, private bus: Bus, quality: Quality) {
     this.stage = new Stage(canvas, world, quality);
@@ -64,6 +65,7 @@ export class GameView {
 
     this.ship = createShip();
     this.ship.group.rotation.y = -SHIP.heading;
+    this.rigging = this.ship.group.getObjectByName('ship-rigging') ?? null;
     this.ship.group.position.y = SHIP_SUNK;
     scene.add(this.ship.group);
     st.reflect(this.ship.group); st.submerge(this.ship.group);
@@ -177,6 +179,7 @@ export class GameView {
     this.ship.group.position.y = THREE.MathUtils.lerp(SHIP_SUNK, 0, lk.rise) + bob;
     this.ship.group.rotation.z = lk.rise >= 1 ? Math.sin(this.t * 0.45) * 0.025 : (1 - lk.rise) * 0.06;
     this.ship.update(dt, { t: this.t, frost: lk.frost, sails: lk.sails, glow: Math.max(lk.shipGlow, 0) });
+    if (this.rigging) this.rigging.visible = lk.rise > 0.05;   // frozen in, only the bare masts stand out of the ice
 
     // the skater, the sled and the rope
     const playing = st.mode === 'play' || st.mode === 'intro' || st.mode === 'finale';

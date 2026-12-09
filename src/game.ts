@@ -298,11 +298,14 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   const ui = createUI(api, uiRoot);
   let last = performance.now(), introT = 0, frames = 0;
   window.addEventListener('resize', () => view.resize());
+  let manual = false;   // promo scripts and tests drive the frames themselves
   function frame(now: number): void {
     requestAnimationFrame(frame);
     const realDt = Math.min(0.25, (now - last) / 1000);
     last = now;
-    const dt = Math.min(0.1, realDt);
+    if (!manual) tick(Math.min(0.1, realDt), realDt);
+  }
+  function tick(dt: number, realDt: number): void {
     input.frame(dt);
     const frozen = state.paused && net.status !== 'open';
     const inp = autopilot && state.mode === 'play' ? pilot(dt) : input.state;
@@ -326,12 +329,18 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     ui.frame(dt);
     recorder.frame(state.recording);
     if ((saveT += realDt) > 15 && state.mode !== 'intro') save();
-    tuneQuality(realDt);
+    if (!manual) tuneQuality(realDt);
     (window as any).__frames = ++frames;
   }
   requestAnimationFrame(frame);
 
   // for tests and promo scripts
-  (window as any).__thaw = { state, api, view, bus, get world() { return world; }, get sim() { return sim; } };
+  (window as any).__thaw = {
+    state, api, view, bus, get world() { return world; }, get sim() { return sim; },
+    /** Take over the clock: afterwards only step() moves the game. */
+    hold(on: boolean) { manual = on; last = performance.now(); },
+    step(dt: number, n = 1) { for (let k = 0; k < n; k++) tick(dt, dt); },
+    pilot(on: boolean) { autopilot = on; },
+  };
   void _sc;
 }

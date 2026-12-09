@@ -6,7 +6,7 @@ import {
 import { LOG_PAGES, TIPS } from '../core/story';
 import type { Settings } from '../core/types';
 import type { Ctx, MenuView } from './ctx';
-import { button, clear, h, icon, toggle } from './dom';
+import { button, clear, coinToken, crystal, h, icon, toggle } from './dom';
 import { cleanCode, fmt, netErrorText } from './format';
 import { TOOL_ICONS, type IconName } from './icons';
 
@@ -34,23 +34,39 @@ export function createPanels(ctx: Ctx) {
   const shop = h('section', 'panel shop',
     h('header', 'panel-head',
       h('div', 'panel-title', h('span', 'kicker', 'South shore'), h('h2', null, 'The buyer’s cabin')),
-      h('div', 'coins small', icon('coin'), shopCoins),
+      h('div', 'coins small', coinToken('sm'), h('span', 'coin-plate', shopCoins)),
       button('icon-btn', [icon('close')], () => ctx.close(), 'Close')),
     shopList);
   shop.tabIndex = -1;
   shop.setAttribute('role', 'dialog'); shop.setAttribute('aria-label', 'The buyer’s cabin');
 
-  /** Price buttons, so affordability can follow the coins without rebuilding the list. */
-  let priced: { el: HTMLElement; cost: number }[] = [];
+  /** Price tags, so affordability can follow the coins without rebuilding the list. */
+  let priced: { el: HTMLElement; need: HTMLElement; cost: number }[] = [];
   let shopCoinsShown = -1;
+  let boughtKey = '';
 
-  function priceButton(cost: number, onBuy: () => boolean): HTMLButtonElement {
-    const b = button('price', [icon('coin'), h('span', null, fmt(cost))], () => {
-      if (onBuy()) { ctx.sound('buy'); renderShop(); }
+  function priceButton(cost: number, onBuy: () => boolean, key: string): HTMLButtonElement {
+    const need = h('small', 'need');
+    const b = button('price', [coinToken('sm'), h('span', 'price-num', fmt(cost)), need], () => {
+      if (onBuy()) { ctx.sound('buy'); boughtKey = key; renderShop(); }
       else { ctx.sound('deny'); b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); }
     });
-    priced.push({ el: b, cost });
+    priced.push({ el: b, need, cost });
     return b;
+  }
+
+  /** The tier ladder: steps you own, the one you buy next, the ones still locked. */
+  function ladder(owned: number, total: number, hasNext: boolean, names?: string[]): HTMLElement {
+    const l = h('div', 'ladder');
+    l.setAttribute('role', 'img');
+    l.setAttribute('aria-label', `${Math.min(owned, total)} of ${total}`);
+    for (let i = 0; i < total; i++) {
+      const step = h('i', i < owned ? 'on' : i === owned && hasNext ? 'next' : '');
+      step.style.height = `${6 + Math.round((i / Math.max(1, total - 1)) * 10)}px`;
+      if (names?.[i]) step.title = names[i];
+      l.append(step);
+    }
+    return l;
   }
 
   function renderShop(): void {
@@ -61,17 +77,15 @@ export function createPanels(ctx: Ctx) {
       const level = p[u.kind], cur = u.levels[Math.min(level, u.levels.length - 1)], next = u.levels[level + 1];
       const cost = game.nextCost(u.kind);
       const ico = u.kind === 'tool' ? TOOL_ICONS[Math.min(next ? level + 1 : level, TOOL_ICONS.length - 1)] : u.icon;
-      const pips = h('div', 'pips');
-      for (let i = 0; i < u.levels.length; i++) pips.append(h('i', i <= level ? 'on' : ''));
-      const row = h('div', 'row' + (next ? '' : ' maxed'),
-        h('div', 'row-ico', icon(ico)),
+      const row = h('div', 'row' + (next ? '' : ' maxed') + (boughtKey === u.kind ? ' bought' : ''),
+        crystal(icon(ico)),
         h('div', 'row-body',
-          h('div', 'row-kicker', u.label, pips),
+          h('div', 'row-kicker', u.label, ladder(level + 1, u.levels.length, !!next, u.levels.map((l) => l.name))),
           next
             ? h('div', 'row-title', h('span', 'from', cur.name), h('span', 'arrow', '→'), h('span', 'to', next.name))
             : h('div', 'row-title', h('span', 'to', cur.name)),
           h('div', 'row-blurb', next ? next.blurb : cur.blurb)),
-        next && cost !== null ? priceButton(cost, () => game.buy(u.kind)) : h('div', 'tag', 'Max'));
+        next && cost !== null ? priceButton(cost, () => game.buy(u.kind), u.kind) : h('div', 'tag', 'Max'));
       gear.append(row);
     }
     const auto = h('div', 'rows');
@@ -79,22 +93,23 @@ export function createPanels(ctx: Ctx) {
       const def = STATIONS[kind];
       const locked = p.tool < def.minTool;
       const cost = game.stationCost(kind);
+      const bought = st.lake.stationsBought[kind] | 0;
       const placed = st.lake.stations.reduce((n, s) => n + (s.kind === kind ? 1 : 0), 0);
       const pack = p.inventory[kind] | 0;
       const counts = [`${placed} placed`];
       if (pack > 0) counts.push(`${pack} to place`);
-      counts.push(`max ${def.max}`);
-      const row = h('div', 'row' + (locked ? ' locked' : ''),
-        h('div', 'row-ico', icon(kind as IconName)),
+      const row = h('div', 'row' + (locked ? ' locked' : '') + (cost === null ? ' maxed' : '') + (boughtKey === kind ? ' bought' : ''),
+        crystal(icon(kind as IconName)),
         h('div', 'row-body',
-          h('div', 'row-kicker', counts.join(' · ')),
+          h('div', 'row-kicker', counts.join(' · '), ladder(bought, def.max, cost !== null && !locked)),
           h('div', 'row-title', h('span', 'to', def.name)),
           h('div', 'row-blurb', def.blurb)),
         locked ? h('div', 'tag lock', icon('lock'), h('span', null, `Needs the ${TOOLS[def.minTool].name}`))
           : cost === null ? h('div', 'tag', 'All bought')
-            : priceButton(cost, () => game.buyStation(kind)));
+            : priceButton(cost, () => game.buyStation(kind), kind));
       auto.append(row);
     }
+    boughtKey = '';
     const hint = st.guest ? h('p', 'note', 'You are on a friend’s lake. What you buy here is yours and comes home with you.') : null;
     shopList.replaceChildren(h('h3', 'section', 'Gear'), gear, h('h3', 'section', 'Help on the ice'), auto, hint ?? '');
     shopCoinsShown = -1;
@@ -106,7 +121,11 @@ export function createPanels(ctx: Ctx) {
     if (c === shopCoinsShown) return;
     shopCoinsShown = c;
     shopCoins.textContent = fmt(c);
-    for (const b of priced) toggle(b.el, 'poor', b.cost > c);
+    for (const b of priced) {
+      const poor = b.cost > c;
+      toggle(b.el, 'poor', poor);
+      b.need.textContent = poor ? `${fmt(b.cost - c)} short` : '';
+    }
   }
 
   // =====================================================================
@@ -153,8 +172,8 @@ export function createPanels(ctx: Ctx) {
     g.strokeStyle = 'rgba(220,240,255,.55)'; g.lineWidth = 1.5; g.stroke();
 
     // north
-    g.fillStyle = 'rgba(220,240,255,.6)'; g.font = '600 10px system-ui, sans-serif'; g.textAlign = 'center';
-    g.fillText('N', c, 16);
+    g.fillStyle = '#ff5a4d'; g.font = 'italic 800 15px "Barlow Condensed", sans-serif'; g.textAlign = 'center';
+    g.fillText('N', c, 17);
 
     // the ship
     g.save(); g.translate(c, c); g.rotate(SHIP.heading);
