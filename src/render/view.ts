@@ -1,10 +1,11 @@
 // The game as you see it: the stage plus everything that lives on the lake, the camera and the effects.
 import * as THREE from 'three';
-import { BROOMS, CELL, FIND_BY_ID, LAKE_R, SHIP, SHORE, TRICKS, type Quality } from '../core/config';
+import { BROOMS, CELL, FIND_BY_ID, LAKE_R, SHIP, SHORE, STAR, TRICKS, type Quality } from '../core/config';
 import { cutTargetCells } from '../core/sim';
 import type { Bus, GameState, RemotePlayer, Station } from '../core/types';
 import type { World } from '../core/world';
 import { Flyers, Particles, Snowfall } from './fx';
+import { StarFx } from './star';
 import {
   createCabin, createForest, createMountains, createRope, createShip, createShoreTerrain, createSkater, createSled,
   createStationModel, findGeometry, findMaterial, iceBlockGeometry, iceBlockMaterial,
@@ -40,6 +41,7 @@ export class GameView {
   private cabin: EnvPart & { lightPos: THREE.Vector3 };
   private stations = new Map<number, { model: StationModel; s: Station }>();
   private particles = new Particles(); private snowfall: Snowfall; private flyers: Flyers;
+  private star = new StarFx();
   private camYaw = 0; private camPos = new THREE.Vector3(); private camTarget = new THREE.Vector3(); private camInit = false;
   private shake = 0; private orbitA = 0;
   private blade = { lx: 0, lz: 0, rx: 0, rz: 0, has: false };
@@ -81,7 +83,8 @@ export class GameView {
 
     this.snowfall = new Snowfall(quality === 'low' ? 500 : 1400);
     this.flyers = new Flyers(iceBlockGeometry(), iceBlockMaterial, findGeometry, findMaterial());
-    scene.add(this.particles.points, this.snowfall.points, this.flyers.group);
+    scene.add(this.particles.points, this.snowfall.points, this.flyers.group, this.star.group);
+    st.reflect(this.star.group);
 
     this.camYaw = state.body.heading;
     this.hook();
@@ -144,6 +147,12 @@ export class GameView {
         this.addShake(0.6);
       }),
       b.on('crack', (e) => { this.addShake(e.big ? 0.35 : 0.06); }),
+      b.on('starCaught', (e) => {
+        p.burst(90, e.x, 1.4, e.z, 0, 1.6, 0, 7, 2.4, 0.16, 1.7, 1.0, 0.88, 0.5, 2.2, 3);
+        p.burst(40, e.x, 1.4, e.z, 0, 2.4, 0, 3, 1.2, 0.3, 1.1, 1.0, 0.95, 0.8, 2.6, 1);
+        this.ping.x = e.x; this.ping.z = e.z; this.ping.t = 0;
+        this.addShake(0.35);
+      }),
       b.on('stationPlaced', (e) => { p.burst(24, e.station.x, 0.3, e.station.z, 0, 1.2, 0, 3, 2, 0.14, 0.9, 0.95, 0.97, 1.0); }),
     );
   }
@@ -236,6 +245,14 @@ export class GameView {
       if (s.s.kind === 'lamp') stage.addLamp(s.s.x, s.s.z, 15, 0.9 + 1.2 * day.night);
       else if (s.s.kind === 'crew') stage.addLamp(s.s.x + 2, s.s.z, 9, 0.2 + 1.0 * day.night);
     }
+
+    // a fallen star: it lights the ice around it
+    const star = st.mode === 'play' ? st.star : null;
+    if (this.star.update(alive ? dt : 0, star, this.t, this.particles, stage.camera.position)) {
+      this.ping.x = star!.x; this.ping.z = star!.z; this.ping.t = 0;
+      if (Math.hypot(star!.x - b.x, star!.z - b.z) < 140) this.addShake(0.3);
+    }
+    if (star && star.age >= STAR.fallS) stage.addLamp(star.x, star.z, 15, 1.1 * Math.min(1, (star.life - star.age) / 2.5));
 
     this.updateCamera(dt);
     const cam = stage.camera;

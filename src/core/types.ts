@@ -24,6 +24,9 @@ export interface TouchInput {
 /** One thing on the sled or in a machine's pile. */
 export interface CargoItem { kind: 'block' | 'find'; id: string; value: number; slots: number; zone: number }
 
+/** Something the buyer has asked for (see orders.ts). For blocks `id` is 'ice' and `zone` says which ice. */
+export interface Order { kind: 'find' | 'block'; id: string; zone: number; need: number; have: number; reward: number }
+
 export interface Station {
   id: number; kind: StationKind; x: number; z: number;
   pile: CargoItem[];   // machines only
@@ -43,6 +46,8 @@ export interface FrozenObject {
 export interface Stats {
   blocks: number; finds: number; swept: number; // swept: 0 to 1, share of the lake's snow cleared
   tricks: number; bestCombo: number; distance: number; airtime: number; sold: number;
+  orders: number;           // orders of the buyer filled
+  stars: number;            // fallen stars caught
 }
 
 export interface Settings {
@@ -59,6 +64,8 @@ export interface PlayerSave {
   tool: number; skates: number; sled: number; broom: number;
   cargo: CargoItem[];
   inventory: Record<StationKind, number>; // bought, not placed yet
+  orders: Order[];          // what the buyer wants right now
+  found: Record<string, number>; // how many of each kind of find the player has taken out of the ice
   stats: Stats;
 }
 export interface LakeSave {
@@ -114,11 +121,13 @@ export interface GameState {
   recording: boolean;       // promo mode: no HUD
   guest: boolean;           // playing on a friend's lake
   hullFreed: number;        // count, same as lake.hull.length
+  /** A fallen star waiting on the ice (not saved): where, seconds since it appeared, seconds it stays. */
+  star: { x: number; z: number; age: number; life: number } | null;
 }
 
 /** Everything that happens, for sound, pop-ups and the network. */
 export interface GameEvents {
-  coins: { amount: number; reason: 'sell' | 'trick' | 'crew' | 'offline' | 'gift'; x?: number; z?: number };
+  coins: { amount: number; reason: 'sell' | 'trick' | 'crew' | 'offline' | 'gift' | 'order' | 'star'; x?: number; z?: number };
   trick: { name: string; coins: number; combo: number };
   flow: { level: number };
   jump: {};
@@ -134,7 +143,12 @@ export interface GameEvents {
   page: { page: number };
   sledFull: {};
   tooDeep: { need: number };                              // tool index needed
-  sell: { total: number; blocks: number; finds: number };
+  sell: { total: number; blocks: number; finds: number; bonus: number };  // bonus: paid for orders, on top
+  orderDone: { order: Order };
+  star: { x: number; z: number };                         // one is falling
+  starCaught: { coins: number; x: number; z: number };
+  starGone: {};
+  orders: {};                                             // the list of orders changed
   bought: { kind: UpgradeKind | StationKind; level: number };
   stationPlaced: { station: Station };
   pileCollected: { items: number };
@@ -177,7 +191,7 @@ export interface GameAPI {
   setSetting<K extends keyof Settings>(key: K, value: Settings[K]): void;
   setRecording(on: boolean): void;
   /** Where things are on the lake, for the compass and the map. */
-  mapInfo(): { finds: { x: number; z: number; depth: number }[]; stations: Station[] };
+  mapInfo(): { finds: { x: number; z: number; depth: number; wanted: boolean }[]; stations: Station[] };
   /** Share of the snow swept away, 0 to 1. */
   sweptShare(): number;
   /** Where a point of the world is on screen (CSS pixels), for pop-ups. */

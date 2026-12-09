@@ -73,7 +73,7 @@ export function createSfx(kit: Kit, music: Music, loops: Loops, state: SfxState)
   return {
     // ---------- money ----------
     coins(e) {
-      if (e.reason === 'sell' || e.reason === 'trick') return; // "sell" and "trick" have sounds of their own
+      if (e.reason === 'sell' || e.reason === 'trick' || e.reason === 'star') return; // these have sounds of their own
       if (e.reason === 'crew') {
         if (!kit.gate('crew', 0.8) || kit.sample('coinsCrew', 0.6)) return;
         coinTing(e.amount, 0.03);
@@ -85,6 +85,32 @@ export function createSfx(kit: Kit, music: Music, loops: Loops, state: SfxState)
     sell(e) {
       if (kit.sample('sell', 1)) return;
       cashIn(e.total);
+    },
+    orderDone(e) {
+      // after the coins have run in: a stamp on the tag and a bright rising third
+      if (kit.sample('orderDone', 1)) return;
+      const root = 72 + Math.min(4, e.order.zone) * 2;
+      kit.noise({ t: 0.5, type: 'lowpass', f: 900, f1: 200, dur: 0.09, a: 0.004, g: 0.12 });
+      [0, 4, 9].forEach((n, i) => kit.bell(midi(root + n), { t: 0.56 + i * 0.09, dur: 1.1, g: 0.075, pan: i * 0.25 - 0.25, send: 0.5, must: true }));
+    },
+    star() {
+      // it whistles down out of the sky, lands with a far-off thump and leaves a chime hanging
+      if (kit.sample('star', 1)) return;
+      kit.tone({ type: 'sine', f: 2900, f1: 520, dur: 1.5, a: 0.5, g: 0.05, send: 0.7, must: true });
+      kit.noise({ type: 'bandpass', f: 5200, f1: 900, q: 2.5, dur: 1.5, a: 0.9, g: 0.035, send: 0.6 });
+      kit.tone({ type: 'sine', f: 95, f1: 38, dur: 0.7, a: 0.005, t: 1.55, g: 0.2, must: true });
+      kit.noise({ buf: 'pink', type: 'lowpass', f: 700, f1: 120, dur: 0.8, a: 0.005, t: 1.55, g: 0.1, send: 0.6 });
+      [88, 95, 100].forEach((n, i) => kit.bell(midi(n), { t: 1.65 + i * 0.16, dur: 2.6, g: 0.05, pan: i * 0.3 - 0.3, send: 0.9, must: true }));
+    },
+    starCaught() {
+      if (kit.sample('starCaught', 1)) return;
+      [76, 81, 83, 88, 93, 100].forEach((n, i) => kit.bell(midi(n), { t: i * 0.055, dur: 1.6, g: 0.075, pan: (i % 2 ? 0.35 : -0.35), send: 0.7, must: true }));
+      kit.noise({ type: 'bandpass', f: 1800, f1: 8000, q: 1.2, dur: 0.6, a: 0.03, g: 0.06, send: 0.6 });
+      kit.bell(midi(64), { t: 0.05, dur: 2.4, g: 0.06, send: 0.8 });
+    },
+    starGone() {
+      if (kit.sample('starGone', 1)) return;
+      [88, 84].forEach((n, i) => kit.bell(midi(n), { t: i * 0.22, dur: 1.8, g: 0.035, send: 0.9 }));
     },
     bought(e) {
       if (kit.sample('bought', 1)) return;

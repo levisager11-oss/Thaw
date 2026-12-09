@@ -1,8 +1,10 @@
 // Things that pop up and go by themselves: coin numbers, tricks, toasts, finds, the sell tally.
 import { FIND_BY_ID, STATIONS, TOOLS } from '../core/config';
+import { orderName } from '../core/orders';
 import type { Ctx } from './ctx';
 import { coinToken, crystal, h, icon } from './dom';
 import { fmt } from './format';
+import type { IconName } from './icons';
 
 export function createPopups(ctx: Ctx) {
   const { game } = ctx;
@@ -28,9 +30,9 @@ export function createPopups(ctx: Ctx) {
   };
 
   const TOAST_ICON = { info: 'flake', good: 'check', warn: 'alert' } as const;
-  function toast(text: string, kind: 'info' | 'good' | 'warn' = 'info'): void {
+  function toast(text: string, kind: 'info' | 'good' | 'warn' = 'info', ico?: IconName): void {
     while (toasts.children.length >= 3) toasts.firstElementChild!.remove();
-    const t = h('div', 'toast ' + kind, h('span', 'toast-ico', icon(TOAST_ICON[kind] ?? 'flake')), h('span', 'toast-text', text));
+    const t = h('div', 'toast ' + kind + (ico === 'star' ? ' starry' : ''), h('span', 'toast-ico', icon(ico ?? TOAST_ICON[kind] ?? 'flake')), h('span', 'toast-text', text));
     toasts.append(t);
     after(3200, () => t.classList.add('out'));
     after(3700, () => t.remove());
@@ -76,7 +78,7 @@ export function createPopups(ctx: Ctx) {
   }
 
   const RARITY = ['', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
-  function findCard(type: string, who: string | null): void {
+  function findCard(type: string, who: string | null, fresh = false, wanted = false): void {
     const def = FIND_BY_ID[type];
     if (!def) return;
     while (finds.children.length >= 3) finds.firstElementChild!.remove();
@@ -85,8 +87,8 @@ export function createPopups(ctx: Ctx) {
     const card = h('div', 'find-card' + (big ? ' big' : '') + ' d' + d,
       crystal(icon('find'), 'find-gem'),
       h('div', 'find-body',
-        h('div', 'find-kicker', who ? `${who} freed` : big ? 'A rare find' : 'Freed from the ice', h('b', null, RARITY[d])),
-        h('div', 'find-name', def.name)),
+        h('div', 'find-kicker', who ? `${who} freed` : wanted ? 'On order' : big ? 'A rare find' : 'Freed from the ice', h('b', null, RARITY[d])),
+        h('div', 'find-name', def.name, fresh ? h('i', 'find-new', 'New') : null)),
       h('div', 'find-tag', coinToken('sm'), h('span', null, fmt(def.value))));
     finds.append(card);
     after(big ? 4200 : 2600, () => card.classList.add('out'));
@@ -118,24 +120,35 @@ export function createPopups(ctx: Ctx) {
   offs.push(bus.on('findFreed', (e) => {
     if (e.type === 'logpage') return; // the page card shows it
     if (e.by === 'crew' || e.by === 'machine') return;
-    if (ctx.isMe(e.by)) findCard(e.type, null);
+    if (ctx.isMe(e.by)) {
+      const p = game.state.player;
+      findCard(e.type, null, p.found[e.type] === 1, p.orders.some((o) => o.kind === 'find' && o.id === e.type && o.have < o.need));
+    }
     else { const r = game.state.remotes.get(e.by); if (r && !tooSoon('peerfind', 1500)) findCard(e.type, r.name || 'A friend'); }
   }));
   offs.push(bus.on('findSeen', (e) => {
     const def = FIND_BY_ID[e.type];
     if (!def || tooSoon('seen', 7000)) return;
-    toast(e.type === 'logpage' ? 'Something small and pale under the ice…' : `Spotted in the ice: ${def.name.toLowerCase()}`);
+    const wanted = game.state.player.orders.some((o) => o.kind === 'find' && o.id === e.type && o.have < o.need);
+    if (e.type === 'logpage') toast('Something small and pale under the ice…');
+    else if (wanted) toast(`Spotted: ${def.name.toLowerCase()}. The buyer wants one!`, 'good');
+    else toast(`Spotted in the ice: ${def.name.toLowerCase()}`);
   }));
   offs.push(bus.on('sell', (e) => {
     sellTarget = e.total; sellShown = 0; sellT = 3.6; sellText = -1;
     const parts: string[] = [];
     if (e.blocks > 0) parts.push(`${fmt(e.blocks)} ${e.blocks === 1 ? 'block' : 'blocks'}`);
     if (e.finds > 0) parts.push(`${fmt(e.finds)} ${e.finds === 1 ? 'find' : 'finds'}`);
-    sellSub.textContent = parts.join(' · ');
+    sellTarget = e.total + e.bonus;
+    sellSub.replaceChildren(parts.join(' · '), e.bonus > 0 ? h('b', 'sell-bonus', `Order bonus +${fmt(e.bonus)}`) : '');
     sell.classList.remove('hidden', 'out');
     void sell.offsetWidth;
     sell.classList.add('in');
   }));
+  offs.push(bus.on('orderDone', (e) => toast(`Order filled: ${orderName(e.order).toLowerCase()} · +${fmt(e.order.reward)}`, 'good')));
+  offs.push(bus.on('star', () => toast('A star fell on the lake. Catch it before it fades!', 'good', 'star')));
+  offs.push(bus.on('starCaught', (e) => toast(`Star caught · +${fmt(e.coins)}`, 'good', 'star')));
+  offs.push(bus.on('starGone', () => toast('The star has faded. There will be another night.', 'info', 'star')));
   offs.push(bus.on('toast', (e) => toast(e.text, e.kind)));
   offs.push(bus.on('stationPlaced', (e) => { if (!tooSoon('placed', 400)) toast(`${STATIONS[e.station.kind].name} set up`, 'good'); }));
   offs.push(bus.on('pileCollected', (e) => toast(`Collected ${e.items} from the pile`, 'good')));

@@ -23,7 +23,11 @@ const state: GameState = {
     coins: rich ? 48230 : 12, totalEarned: rich ? 310000 : 0, tool: rich ? 3 : 0, skates: rich ? 2 : 0, sled: rich ? 2 : 0, broom: rich ? 1 : 0,
     cargo: rich ? [block(2), block(2), block(3), block(3), block(3), { kind: 'find', id: 'bike', value: 110, slots: 2, zone: 2 }, block(3), block(3), block(3)] : [block(1), block(1)],
     inventory: { crew: rich ? 1 : 0, machine: 0, lamp: rich ? 2 : 0 },
-    stats: { blocks: 4210, finds: 318, swept: 0.37, tricks: 902, bestCombo: 7, distance: 81000, airtime: 400, sold: 300000 },
+    orders: rich
+      ? [{ kind: 'find', id: 'chest', zone: 3, need: 2, have: 1, reward: 1300 }, { kind: 'block', id: 'ice', zone: 3, need: 24, have: 9, reward: 500 }, { kind: 'find', id: 'bike', zone: 2, need: 1, have: 0, reward: 140 }]
+      : [{ kind: 'find', id: 'fish', zone: 1, need: 2, have: 0, reward: 35 }, { kind: 'block', id: 'ice', zone: 1, need: 6, have: 0, reward: 14 }, { kind: 'find', id: 'lantern', zone: 1, need: 1, have: 0, reward: 38 }],
+    found: rich ? { fish: 41, boot: 12, bottle: 9, lantern: 7, bike: 5, oldsled: 3, anchor: 2, milkcan: 6, chest: 1, piano: 1 } : {},
+    stats: { blocks: 4210, finds: 318, swept: 0.37, tricks: 902, bestCombo: 7, distance: rich ? 81000 : Number(q.get('dist') ?? 0), airtime: 400, sold: rich ? 300000 : 0, orders: rich ? 12 : 0, stars: 0 },
   },
   lake: { seed: 7, freed: [], hull: [], stations: rich ? stations : [], stationsBought: { crew: 2, machine: 1, lamp: 4 }, pages: rich ? [0, 1, 3] : [], time: q.get('bg') === 'night' ? 0.7 : 0.18, finished: mode === 'spring', playS: rich ? 9240 : 0, finishS: 0 },
   body: { x: 60, z: 250, y: 0, vx: 0, vz: 0, vy: 0, heading: 2.4, speed: 14.2, slip: 0, lean: 0, airborne: false, spin: 0, drifting: false, driftM: 0, cutting: q.get('cut') === '1', cutProgress: 0.62, cutCell: -1, flow: rich ? 3.4 : 0, stride: 0, inWaterT: 0 },
@@ -31,6 +35,7 @@ const state: GameState = {
   remotes: new Map(),
   settings: { quality: 'auto', master: 0.8, sfx: 0.9, music: 0.6, invertSteer: false, camShake: true, name: 'Levi' },
   mode, paused: false, zone: 3, nearShore: q.get('shore') === '1', recording: false, guest: false, hullFreed: rich ? 12 : 0,
+  star: q.get('star') === '1' ? { x: 150, z: 120, age: 12, life: 70 } : null,
 };
 if (q.get('coop') === '1') {
   state.remotes.set('p2', { id: 'p2', name: 'Ada', color: 0xff8a7a, x: -120, z: 90, y: 0, heading: 0, speed: 0, lean: 0, cutting: false, drifting: false, cargo: 0, tool: 1, rx: 0, rz: 0, rh: 0 });
@@ -47,8 +52,8 @@ const net = {
 } as unknown as NetAPI;
 
 const levels = { tool: TOOLS, skates: SKATES, sled: SLEDS, broom: BROOMS };
-const finds: { x: number; z: number; depth: number }[] = [];
-for (let i = 0; i < 90; i++) { const a = i * 2.399, r = 60 + ((i * 53) % 340); finds.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, depth: r > 335 ? 1 : r > 250 ? 2 : r > 165 ? 3 : r > 82 ? 4 : 5 }); }
+const finds: { x: number; z: number; depth: number; wanted: boolean }[] = [];
+for (let i = 0; i < 90; i++) { const a = i * 2.399, r = 60 + ((i * 53) % 340); finds.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, depth: r > 335 ? 1 : r > 250 ? 2 : r > 165 ? 3 : r > 82 ? 4 : 5, wanted: i % 11 === 3 }); }
 
 const game: GameAPI = {
   state, bus, net,
@@ -99,7 +104,7 @@ if (demo.includes('popups')) later(300, () => {
   bus.emit('tooDeep', { need: 4 });
   bus.emit('zone', { zone: 3 });
 });
-if (demo.includes('sell')) later(300, () => bus.emit('sell', { total: 3480, blocks: 14, finds: 3 }));
+if (demo.includes('sell')) later(300, () => bus.emit('sell', { total: 3480, blocks: 14, finds: 3, bonus: 1300 }));
 if (demo.includes('full')) later(300, () => bus.emit('sledFull', {}));
 if (demo.includes('page')) later(300, () => bus.emit('page', { page: 3 }));
 if (demo.includes('story')) later(200, () => { state.mode = 'finale'; bus.emit('finale', { stage: 0 }); bus.emit('finale', { stage: 4 }); });

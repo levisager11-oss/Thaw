@@ -74,8 +74,15 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     },
     setRecording: (on: boolean) => { state.recording = on; if (!on) { recorder.stop(); view.camMode = 'chase'; autopilot = false; } },
     mapInfo: () => {
-      const finds: { x: number; z: number; depth: number }[] = [];
-      for (const id of world.seen) { if (world.freed.has(id)) continue; const o = world.objects[id]; finds.push({ x: o.x, z: o.z, depth: o.depth }); }
+      const finds: { x: number; z: number; depth: number; wanted: boolean }[] = [];
+      const orders = state.player.orders;
+      for (const id of world.seen) {
+        if (world.freed.has(id)) continue;
+        const o = world.objects[id];
+        let wanted = false;
+        for (const q of orders) if (q.kind === 'find' && q.id === o.type && q.have < q.need) { wanted = true; break; }
+        finds.push({ x: o.x, z: o.z, depth: o.depth, wanted });
+      }
       return { finds, stations: state.lake.stations };
     },
     sweptShare: () => world.sweptShare(),

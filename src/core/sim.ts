@@ -2,9 +2,10 @@
 // No drawing and no DOM here; everything the rest needs to know goes out through the bus.
 import {
   AUTO, BLOCK_VALUE, BROOMS, CELL, DAY_LENGTH_S, FIND_BY_ID, GRID, LAKE_R, SHIP, SHORE, SKATE, SKATES, SLEDS,
-  STATIONS, TOOLS, TRICKS, stationCost as stationPrice,
+  STAR, STATIONS, TOOLS, TRICKS, stationCost as stationPrice,
 } from './config';
 import type { LevelDef, StationKind, ToolDef, UpgradeKind } from './config';
+import { ORDER_SLOTS, deliver, makeOrder, nicePrice } from './orders';
 import type { Bus, CargoItem, GameState, InputState, NetAPI, NetMsg, PlayerBody, RemotePlayer, Station } from './types';
 import { CUT_OPEN, CUT_WATER, World } from './world';
 
@@ -130,7 +131,9 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
   let phase = phaseOf(state.lake.time);
   let svx = 0, svz = 0; // the sled's own speed
   let wasNearShore = false;
+  let starT = STAR.firstS;
   state.hullFreed = state.lake.hull.length;
+  state.star = null;
 
   const coop = () => net.status === 'open';
   const authority = () => !coop() || net.isHost; // who opens cells for crews, machines and lamps
@@ -150,7 +153,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
   }
 
   // ---------- coins and tricks ----------
-  function earn(amount: number, reason: 'sell' | 'trick' | 'crew' | 'offline' | 'gift', x?: number, z?: number, quiet = false): void {
+  function earn(amount: number, reason: 'sell' | 'trick' | 'crew' | 'offline' | 'gift' | 'order' | 'star', x?: number, z?: number, quiet = false): void {
     if (!(amount > 0)) return;
     state.player.coins += amount;
     state.player.totalEarned += amount;
@@ -507,6 +510,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
 
   function startFinale(tell: boolean): void {
     if (state.mode === 'finale' || state.mode === 'spring' || state.lake.finished) return;
+    if (state.star) { state.star = null; bus.emit('starGone', {}); }
     if (b.cutting) { b.cutting = false; b.cutProgress = 0; b.cutCell = -1; bus.emit('cutStop', {}); }
     if (wasDrifting) { wasDrifting = false; b.drifting = false; endDrift(); }
     state.mode = 'finale';
@@ -548,6 +552,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
         if (slotsUsed(cargo) + item.slots > cap) { full = true; continue; }
         cargo.push(item);
         state.player.stats.finds++;
+        found(item.id);
         freeFind(id, me()); freedIds.push(id);
       }
       if (slotsUsed(cargo) < cap) {
@@ -617,13 +622,52 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
 
   function sellAll(): void {
     const cargo = state.player.cargo;
-    let total = 0, blocks = 0, finds = 0;
+    let total = 0, blocks = 0, finds = 0, bonus = 0;
     for (const c of cargo) { total += c.value; if (c.kind === 'block') blocks++; else finds++; }
+    const filled = deliver(state.player.orders, cargo);
+    for (const o of filled) bonus += o.reward;
     cargo.length = 0;
     state.player.stats.sold += total;
     earn(total, 'sell', SHORE.x, SHORE.z, true);
-    bus.emit('sell', { total, blocks, finds });
-    bus.emit('coins', { amount: total, reason: 'sell', x: SHORE.x, z: SHORE.z });
+    if (bonus > 0) { earn(bonus, 'order', SHORE.x, SHORE.z, true); state.player.stats.orders += filled.length; }
+    bus.emit('sell', { total, blocks, finds, bonus });
+    bus.emit('coins', { amount: total + bonus, reason: 'sell', x: SHORE.x, z: SHORE.z });
+    for (const o of filled) bus.emit('orderDone', { order: o });
+    refillOrders(false);
+  }
+
+  // ---------- the buyer's orders ----------
+  function found(findId: string): void {
+    const f = state.player.found;
+    f[findId] = (f[findId] ?? 0) + 1;
+  }
+
+  /**
+   * Keep three orders open: filled ones go, ones that can no longer be filled go, and with `fresh`
+   * (a new tool) so do the ones nobody has started on, so the buyer asks for what the tool now reaches.
+   */
+  function refillOrders(fresh: boolean): void {
+    const p = state.player;
+    const left = new Map<string, number>();
+    const count = (id: string) => left.set(id, (left.get(id) ?? 0) + 1);
+    for (const o of world.objects) if (!world.freed.has(o.id)) count(o.type);
+    for (const c of p.cargo) if (c.kind === 'find') count(c.id);
+    for (const s of state.lake.stations) for (const c of s.pile) if (c.kind === 'find') count(c.id);
+    const reach = toolDef().reach;
+    const before = p.orders.length;
+    let changed = false;
+    p.orders = p.orders.filter((o) => {
+      const keep = o.have < o.need && !(fresh && o.have === 0)
+        && (o.kind === 'block' ? o.zone <= reach : o.need - o.have <= (left.get(o.id) ?? 0));
+      if (!keep) changed = true;
+      return keep;
+    });
+    const w = { reach, sled: capacity(), left: (id: string) => left.get(id) ?? 0 };
+    for (let guard = 0; p.orders.length < ORDER_SLOTS && guard < 12; guard++) {
+      const o = makeOrder(w, p.orders);
+      if (o) p.orders.push(o);
+    }
+    if (changed || p.orders.length !== before) bus.emit('orders', {});
   }
 
   function nextCost(kind: UpgradeKind): number | null {
@@ -636,6 +680,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     if (cost === null || !state.nearShore || state.player.coins < cost) return false;
     state.player.coins -= cost;
     state.player[kind]++;
+    if (kind === 'tool') refillOrders(true);
     bus.emit('bought', { kind, level: state.player[kind] });
     return true;
   }
@@ -745,7 +790,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
             if (used + item.slots > cap) continue;
             cargo.push(item); used += item.slots; moved++;
             s.pile.splice(k, 1);
-            if (item.kind === 'find') state.player.stats.finds++; else state.player.stats.blocks++;
+            if (item.kind === 'find') { state.player.stats.finds++; found(item.id); } else state.player.stats.blocks++;
           }
           if (moved) bus.emit('pileCollected', { items: moved });
         }
@@ -950,6 +995,42 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     if (strokesT >= 0.3 && strokes.length) { strokesT = 0; send({ k: 'sweep', p: strokes }); strokes = []; }
   }
 
+  // ---------- falling stars ----------
+  /** What a caught star pays with the tool the player has. */
+  function starPrize(): number { return nicePrice(STAR.blocks * BLOCK_VALUE[toolDef().reach]); }
+
+  function stepStar(dt: number): void {
+    const s = state.star;
+    if (s) {
+      s.age += dt;
+      if (s.age >= STAR.fallS && !b.airborne && b.inWaterT <= 0 && Math.hypot(b.x - s.x, b.z - s.z) < STAR.reachM) {
+        const coins = starPrize();
+        state.star = null;
+        state.player.stats.stars++;
+        earn(coins, 'star', s.x, s.z);
+        b.flow = TRICKS.flowMax; lastTrickT = clock;
+        bus.emit('starCaught', { coins, x: s.x, z: s.z });
+      } else if (s.age >= s.life) { state.star = null; bus.emit('starGone', {}); }
+      return;
+    }
+    // only at night, and not before the first load is sold: the first minutes have enough going on
+    const t = state.lake.time;
+    if (t < 0.56 || t > 0.93 || state.player.stats.sold <= 0) return;
+    starT -= dt;
+    if (starT > 0) return;
+    for (let tries = 0; tries < 24; tries++) {
+      const a = Math.random() * Math.PI * 2, d = STAR.nearM + Math.random() * (STAR.farM - STAR.nearM);
+      const x = b.x + Math.cos(a) * d, z = b.z + Math.sin(a) * d;
+      if (!world.inLake(x, z, 30) || Math.hypot(x, z) < 80 || Math.hypot(x - SHORE.x, z - SHORE.z) < 50 || world.isWater(x, z)) continue;
+      // a little longer for a star that fell far away
+      state.star = { x, z, age: 0, life: STAR.lifeS + d / 8 };
+      starT = STAR.everyS + Math.random() * STAR.spreadS;
+      bus.emit('star', { x, z });
+      return;
+    }
+    starT = 5; // no room where it looked: try again soon
+  }
+
   // ---------- one step ----------
   function step(dt: number, input: InputState): void {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
@@ -986,6 +1067,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       stepCut(dt, action);
       stepShore();
       stepStations(dt);
+      stepStar(dt);
       world.tick(dt);
 
       // flow fades when nothing happens
@@ -1011,6 +1093,8 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
   function stepShoreQuiet(): void {
     state.nearShore = Math.hypot(b.x - SHORE.x, b.z - SHORE.z) < SHORE.sellR;
   }
+
+  refillOrders(false); // the first orders, or new ones where this lake no longer has what the old ones asked for
 
   return { step, nextCost, buy, stationCost, buyStation, placeStation, onNet, peerLeft, creditOffline, topSpeed };
 }
