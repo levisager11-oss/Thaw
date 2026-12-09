@@ -1,0 +1,35 @@
+# Thaw's room relay for co-op: a Worker with one Durable Object per room (see worker.ts).
+# Fits Cloudflare's free plan: SQLite-backed Durable Objects, sockets that sleep while idle.
+# Deploy:  npx wrangler deploy --config server/wrangler.toml
+# Locally: npx wrangler dev --config server/wrangler.toml   (add --env dev to allow clients without an Origin)
+name = "thaw-rooms"
+main = "worker.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ALLOW_NO_ORIGIN = "0"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+# Only for tests on this machine: clients without an Origin header (scripts, not browsers) may connect.
+[env.dev]
+name = "thaw-rooms-dev"
+
+[env.dev.vars]
+ALLOW_NO_ORIGIN = "1"
+
+[[env.dev.durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[env.dev.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
