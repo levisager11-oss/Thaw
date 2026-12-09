@@ -32,7 +32,7 @@ export function createHud(ctx: Ctx) {
 
   // ----- top right: time, map, menu, friends -----
   const sky = h('div', 'sky');
-  sky.innerHTML = '<svg viewBox="0 0 60 36"><path class="sky-arc" d="M6 30A24 24 0 0 1 54 30" fill="none"/><path class="sky-line" d="M2 30h56"/><g class="sky-dot" transform="translate(6 30)"><g class="sun"><circle r="5.2"/><path d="M0-9v3M0 6v3M-9 0h3M6 0h3M-6.400-6.400l2.100 2.100M4.300 4.300l2.100 2.100M6.400-6.400l-2.100 2.100M-4.300 4.300l-2.100 2.100"/></g><path class="moon" d="M3.600 5.200A6.400 6.400 0 0 1-3.800-5.400 6.400 6.400 0 1 0 3.600 5.200z"/></g></svg>';
+  sky.innerHTML = '<svg viewBox="0 0 60 36"><path class="sky-arc" d="M6 30A24 24 0 0 1 54 30" fill="none"/><path class="sky-line" d="M2 30h56"/><g class="sky-dot" transform="translate(6 30)"><g class="sun"><circle r="5.2"/><path d="M0-9v3M0 6v3M-9 0h3M6 0h3M-6.400-6.400l2.100 2.100M4.300 4.300l2.100 2.100M6.400-6.400l-2.100 2.100M-4.300 4.300l-2.100 2.100"/></g><path class="moon" d="M1.500-7a7 7 0 1 0 5.800 10.200A5.800 5.800 0 0 1 1.500-7z"/></g></svg>';
   const skyDot = sky.querySelector('.sky-dot') as SVGGElement;
   const mapBtn = button('icon-btn', [icon('map')], () => { ctx.sound('click'); ctx.open('map'); }, 'Map');
   const menuBtn = button('icon-btn', [icon('menu')], () => { ctx.sound('click'); ctx.open('menu', 'main'); }, 'Menu');
