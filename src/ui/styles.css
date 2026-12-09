@@ -254,6 +254,7 @@
 /* build bar and the shore prompt */
 .thaw-ui .build { display: flex; gap: 8px; transition: opacity 0.3s; }
 .thaw-ui .build.hidden, .thaw-ui .build-btn.hidden { display: none; }
+.thaw-ui[data-panel]:not([data-panel="none"]) .build, .thaw-ui[data-panel]:not([data-panel="none"]) .prompt { opacity: 0; pointer-events: none; }
 .thaw-ui .build-btn { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px 3px; pointer-events: auto; font: italic 700 16px/1 var(--display); letter-spacing: 0.05em; text-transform: uppercase; transition: transform 0.08s; }
 .thaw-ui .build-btn:hover { color: var(--aur-a); }
 .thaw-ui .build-btn:active { transform: translateY(2px); }

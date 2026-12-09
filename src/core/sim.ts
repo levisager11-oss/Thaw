@@ -861,7 +861,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       case 'hi': {
         const hi = names.get(from) ?? {};
         if (typeof msg.name === 'string' && msg.name.trim()) hi.name = msg.name.trim().slice(0, 24);
-        if (Number.isFinite(msg.color)) hi.color = (msg.color as number) & 0xffffff;
+        if (Number.isFinite(msg.color) && (msg.color as number) > 0) hi.color = (msg.color as number) & 0xffffff;
         names.set(from, hi);
         const r = state.remotes.get(from);
         if (r) { if (hi.name) r.name = hi.name; if (hi.color !== undefined) r.color = hi.color; }

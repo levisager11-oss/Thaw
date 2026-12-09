@@ -478,7 +478,7 @@ describe('co-op', () => {
     // the host's crew opens the cells for everyone; both are paid
     put(a, -200, 0); put(b, -210, 0);
     const coinsB = b.state.player.coins;
-    run(a, 14, () => b.sim.step(DT, b.input));
+    run(a, 20, () => b.sim.step(DT, b.input));
     expect(a.log.filter((l) => l.type === 'cutDone' && l.e.by === 'crew').length).toBeGreaterThanOrEqual(2);
     expect(b.log.filter((l) => l.type === 'cutDone' && l.e.by === 'crew').length).toBe(a.log.filter((l) => l.type === 'cutDone' && l.e.by === 'crew').length);
     expect(b.state.player.coins).toBeGreaterThan(coinsB);

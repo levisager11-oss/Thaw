@@ -128,7 +128,7 @@ void main() {
     float reached = smoothstep(uCrackR, uCrackR - 26.0, rr);
     float front = exp(-abs(rr - uCrackR + 12.0) * 0.06);
     float line = 1.0 - smoothstep(0.0, 0.05, floeEdge);
-    crackGlow = line * reached * (uCrackGlow + front * 1.8);
+    crackGlow = line * reached * (uCrackGlow * (1.0 - smoothstep(0.04, 0.4, uGap)) + front * 1.8);   // the light goes out as the floes drift apart
     gapWater = reached * (1.0 - smoothstep(uGap - 0.04, uGap, floeEdge)) * step(0.001, uGap);
   }
 
@@ -237,9 +237,12 @@ void main() {
     N = vec3(0.0, 1.0, 0.0); gloss = 0.3;
   } else if (water > 0.0) {
     vec2 wv = vec2(uTime * 0.05, uTime * 0.035);
-    vec4 w1 = textureGrad(uNoise, P * 0.23 + wv, dPx * 0.23, dPy * 0.23);
-    vec4 w2 = textureGrad(uNoise, P * 0.41 - wv * 1.3, dPx * 0.41, dPy * 0.41);
-    float amp = mix(0.06, 0.22, uSpring);
+    // three layers turned against each other, so the tiles of the noise never line up into a grid
+    #define ROT(v, c, s) vec2((v).x * (c) - (v).y * (s), (v).x * (s) + (v).y * (c))
+    vec4 w1 = textureGrad(uNoise, ROT(P, 0.80, 0.60) * 0.173 + wv, ROT(dPx, 0.80, 0.60) * 0.173, ROT(dPy, 0.80, 0.60) * 0.173);
+    vec4 w2 = textureGrad(uNoise, ROT(P, 0.28, -0.96) * 0.397 - wv * 1.3, ROT(dPx, 0.28, -0.96) * 0.397, ROT(dPy, 0.28, -0.96) * 0.397);
+    vec4 w3 = textureGrad(uNoise, ROT(P, -0.47, 0.88) * 0.031 + wv * 0.25, ROT(dPx, -0.47, 0.88) * 0.031, ROT(dPy, -0.47, 0.88) * 0.031);
+    float amp = mix(0.06, 0.22, uSpring) * (0.5 + w3.r) / (1.0 + dist * 0.005);
     vec3 Nw = normalize(vec3((w1.r + w2.g - 1.0) * amp, 1.0, (w1.g + w2.r - 1.0) * amp));
     vec3 deepW = mix(vec3(0.004, 0.014, 0.022), vec3(0.015, 0.10, 0.14), uSpring) * Lin;
     // slush and chips floating in a fresh hole

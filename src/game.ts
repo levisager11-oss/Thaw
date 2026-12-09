@@ -336,7 +336,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
 
   // for tests and promo scripts
   (window as any).__thaw = {
-    state, api, view, bus, get world() { return world; }, get sim() { return sim; },
+    state, api, view, bus, net, get world() { return world; }, get sim() { return sim; },
     /** Take over the clock: afterwards only step() moves the game. */
     hold(on: boolean) { manual = on; last = performance.now(); },
     step(dt: number, n = 1) { for (let k = 0; k < n; k++) tick(dt, dt); },

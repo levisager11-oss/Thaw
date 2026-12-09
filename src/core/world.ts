@@ -175,7 +175,8 @@ export class World {
   }
 
   /** The snow at half resolution, as "bare or not", run-length packed. */
-  packSnow(): string {
+  /** The snow at the saved resolution, in three levels: 0 swept, 1 thin, 2 full. */
+  private snowLevels(): Uint8Array {
     const n = SNOW_SAVE_N, f = SNOW_N / n, small = new Uint8Array(n * n);
     for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
       let sum = 0;
@@ -183,11 +184,13 @@ export class World {
       const avg = sum / (f * f);
       small[v * n + u] = avg < 64 ? 0 : avg < 160 ? 1 : 2;
     }
-    return packRuns(small, (v) => v);
+    return small;
   }
+  packSnow(): string { return packRuns(this.snowLevels(), (v) => v); }
   unpackSnow(s: string): void {
     const n = SNOW_SAVE_N, f = SNOW_N / n, small = new Uint8Array(n * n);
     unpackRuns(s, small);
+    const fresh = this.snowLevels();   // what untouched snow would have been saved as
     let now = 0;
     for (let v = 0; v < SNOW_N; v++) for (let u = 0; u < SNOW_N; u++) {
       // bilinear between the saved texels, so a loaded lake has soft snow edges again
@@ -196,7 +199,10 @@ export class World {
       const a = small[iv * n + iu], b = small[iv * n + iu + 1], c = small[(iv + 1) * n + iu], d = small[(iv + 1) * n + iu + 1];
       const val = ((a * (1 - tu) + b * tu) * (1 - tv) + (c * (1 - tu) + d * tu) * tv) * 127.5;
       const i = v * SNOW_N + u;
-      this.snow[i] = Math.min(this.snow[i], Math.round(val)); // never more snow than the lake started with
+      const i0 = iv * n + iu;
+      // where nothing was swept the snow stays exactly as the lake made it, so loading never counts as sweeping
+      const untouched = a === fresh[i0] && b === fresh[i0 + 1] && c === fresh[i0 + n] && d === fresh[i0 + n + 1];
+      if (!untouched) this.snow[i] = Math.min(this.snow[i], Math.round(val)); // never more snow than the lake started with
       now += this.snow[i];
     }
     this.snowNow = now; this.snowDirty = true;

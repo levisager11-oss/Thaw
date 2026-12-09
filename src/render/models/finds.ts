@@ -452,6 +452,24 @@ export function iceBlockMaterial(zone: number): THREE.Material {
       envMapIntensity: 1.6, clearcoat: 0.6, clearcoatRoughness: 0.08, ior: 1.31, reflectivity: 0.6,
       emissive: look.color, emissiveIntensity: z >= 4 ? 0.06 : 0.12,
     });
+    // Frosted, bright edges, a clearer heart and a few pale fracture planes: what makes a cube read as ice.
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vIceObj;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvIceObj = position;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vIceObj;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec3 iceA = abs(vIceObj) * 2.0;
+          float iceMx = max(iceA.x, max(iceA.y, iceA.z));
+          float iceMn = min(iceA.x, min(iceA.y, iceA.z));
+          float iceEdge = smoothstep(0.8, 0.97, iceA.x + iceA.y + iceA.z - iceMx - iceMn);
+          float iceW = vIceObj.x * 4.1 + vIceObj.y * 2.3 - vIceObj.z * 3.4 + sin(vIceObj.z * 5.0 + vIceObj.y * 3.0) * 0.9;
+          float iceCrack = smoothstep(0.07, 0.0, abs(sin(iceW))) * smoothstep(-0.2, 0.6, sin(vIceObj.x * 3.0 - vIceObj.y * 4.0 + 1.3));
+          float iceFrost = clamp(iceEdge * 0.8 + iceCrack * 0.4, 0.0, 1.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (0.78 + 0.26 * (vIceObj.y + 0.5)), vec3(0.95, 0.985, 1.0), iceFrost);
+          diffuseColor.a = mix(diffuseColor.a * 0.82, 1.0, iceFrost);`);
+    };
     blockMats.set(z, m);
   }
   return m;
