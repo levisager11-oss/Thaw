@@ -21,6 +21,14 @@
   "score_format": "points",
   "multiplayer": true,
   "max_players": 4,
+  "join_param": "room",
+  "cover_image": "toki/cover.jpg",
+  "screenshots": [
+    "toki/shot-day.jpg",
+    "toki/shot-ice.jpg",
+    "toki/shot-night.jpg",
+    "toki/shot-play.jpg"
+  ],
   "folder": "dist",
   "boards": [
     {
