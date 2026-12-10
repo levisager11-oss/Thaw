@@ -7,15 +7,10 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "1.1",
-  "update_title": "Orders, falling stars and a catalogue",
+  "version": "1.1.1",
+  "update_title": "Fallen stars no longer black out the screen",
   "notes": [
-    "The buyer now has orders: bring exactly what is on a tag and get a bonus on top",
-    "Finds on order glow gold on the compass and the map",
-    "At night a star can fall on the lake. Chase it down before it fades for a big prize",
-    "A catalogue in the journal keeps every kind of find you have freed",
-    "A line under the compass always shows what to do next",
-    "Three new achievements"
+    "Fixed: looking towards a fallen star could turn the whole screen black"
   ],
   "score_order": "high",
   "score_format": "points",

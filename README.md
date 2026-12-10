@@ -48,6 +48,7 @@ npm run build      # the finished game in dist/
 - `src/audio/`: all sound and music, made in the browser with WebAudio. `src/audio/audio.ts` is the one place to swap in recorded tracks later.
 - `src/net/` and `server/`: co-op.
 - `dev.html` shows only the ice, with the time of day and the camera in the address (`?t=0.7&q=high`).
+- `star-dev.html` shows a fallen star in front of the camera (`?q=medium&d=120`). With `&bad=sqrt` its shaft of light puts out broken numbers on purpose: the picture must stay, not turn black or white.
 
 ### Co-op rooms
 

@@ -44,7 +44,9 @@ export class StarFx {
         varying float vUp; varying float vFace;
         void main() {
           // strongest at the foot and in the middle of the shaft, gone at its rim and its top
-          float a = pow(1.0 - vUp, 1.8) * pow(vFace, 2.2) * uAlpha;
+          // Both are clamped: at the rim of the shaft a graphics card can hand in values just outside 0 to 1,
+          // and pow() of a negative number is not a number, which the bloom then smears over the whole picture.
+          float a = pow(clamp(1.0 - vUp, 0.0, 1.0), 1.8) * pow(clamp(vFace, 0.0, 1.0), 2.2) * uAlpha;
           gl_FragColor = vec4(uColor * a, a);
         }`,
     });
