@@ -2,7 +2,7 @@
 // and the co-op room, so players can invite their Toki friends. Toki adds `window.toki` to games
 // it hosts; everywhere else every call here does nothing.
 import { BOARD_COMBO, BOARD_TIME } from './core/achievements';
-import { TOOLS } from './core/config';
+import { FINDS, TOOLS } from './core/config';
 import type { Bus, GameState, NetAPI } from './core/types';
 
 interface TokiApi {
@@ -67,6 +67,9 @@ export function connectToki(
     for (let i = 1; i < TOOLS.length; i++) if (p.tool >= i) unlock('tool-' + TOOLS[i].id);
     if (p.stats.swept >= 0.1) unlock('swept-10');
     if (p.stats.swept >= 0.5) unlock('swept-50');
+    if (p.stats.orders > 0) unlock('first-order');
+    if (p.stats.stars > 0) unlock('star');
+    if (FINDS.every((f) => f.id === 'logpage' || p.found[f.id] > 0)) unlock('all-finds');
     if (state.guest) return; // the rest is about the player's own lake
     if (lake.pages.length >= 6) unlock('all-pages');
     if (lake.stations.some((s) => s.kind === 'crew')) unlock('first-crew');
@@ -75,7 +78,7 @@ export function connectToki(
     if (lake.finished) unlock('ship-free');
   };
 
-  for (const type of ['blockLoaded', 'findFreed', 'findSeen', 'bought', 'page', 'pileCollected', 'saved'] as const) {
+  for (const type of ['blockLoaded', 'findFreed', 'findSeen', 'bought', 'page', 'pileCollected', 'saved', 'orderDone', 'starCaught'] as const) {
     off.push(bus.on(type, check));
   }
   off.push(bus.on('bought', (e) => {

@@ -279,6 +279,7 @@ describe('cutting', () => {
 describe('the shore', () => {
   it('sells everything on arriving', () => {
     const r = rig();
+    r.state.player.orders = []; // no order, no bonus: tests/orders.test.ts has those
     r.state.player.cargo.push({ kind: 'block', id: 'ice', value: 3, slots: 1, zone: 1 }, { kind: 'find', id: 'fish', value: 15, slots: 1, zone: 1 });
     run(r, 0.1);
     expect(r.state.player.coins).toBe(0);
@@ -289,7 +290,7 @@ describe('the shore', () => {
     expect(r.state.player.coins).toBe(18);
     expect(r.state.player.totalEarned).toBe(18);
     expect(r.state.player.cargo.length).toBe(0);
-    expect(r.log.find((l) => l.type === 'sell')!.e).toEqual({ total: 18, blocks: 1, finds: 1 });
+    expect(r.log.find((l) => l.type === 'sell')!.e).toEqual({ total: 18, blocks: 1, finds: 1, bonus: 0 });
   });
 
   it('sells upgrades and stations only at the shore', () => {

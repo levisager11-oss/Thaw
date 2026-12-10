@@ -2,7 +2,7 @@
 // (Toki copies localStorage to the player's account by itself).
 import { BROOMS, FIND_BY_ID, SAVE_KEY, SETTINGS_KEY, SHIP, SKATES, SLEDS, SPAWN, TOOLS } from './config';
 import type { StationKind } from './config';
-import type { CargoItem, GameState, LakeSave, PlayerBody, PlayerSave, Settings, Station, Stats } from './types';
+import type { CargoItem, GameState, LakeSave, Order, PlayerBody, PlayerSave, Settings, Station, Stats } from './types';
 import { World } from './world';
 
 const KINDS: StationKind[] = ['crew', 'machine', 'lamp'];
@@ -49,12 +49,12 @@ export function newBody(): PlayerBody {
   };
 }
 
-const newStats = (): Stats => ({ blocks: 0, finds: 0, swept: 0, tricks: 0, bestCombo: 0, distance: 0, airtime: 0, sold: 0 });
+const newStats = (): Stats => ({ blocks: 0, finds: 0, swept: 0, tricks: 0, bestCombo: 0, distance: 0, airtime: 0, sold: 0, orders: 0, stars: 0 });
 
 function newPlayer(): PlayerSave {
   return {
     coins: 0, totalEarned: 0, tool: 0, skates: 0, sled: 0, broom: 0, cargo: [],
-    inventory: { crew: 0, machine: 0, lamp: 0 }, stats: newStats(),
+    inventory: { crew: 0, machine: 0, lamp: 0 }, orders: [], found: {}, stats: newStats(),
   };
 }
 
@@ -74,6 +74,7 @@ function makeState(player: PlayerSave, lake: LakeSave, settings: Settings, body:
     mode: 'intro', paused: false,
     zone: 1, nearShore: false, recording: false, guest: false,
     hullFreed: lake.hull.length,
+    star: null,
   };
 }
 
@@ -178,6 +179,30 @@ function readIds(list: unknown, max: number): number[] {
   return [...seen];
 }
 
+function readOrders(list: unknown): Order[] {
+  if (!Array.isArray(list)) return [];
+  const out: Order[] = [];
+  for (const o of list.slice(0, 3)) {
+    if (!o || typeof o !== 'object') continue;
+    const kind = o.kind === 'block' ? 'block' : 'find';
+    const id = kind === 'block' ? 'ice' : typeof o.id === 'string' ? o.id : '';
+    if (kind === 'find' && (!FIND_BY_ID[id] || id === 'logpage')) continue;
+    const need = int(o.need, 1, 1, 500);
+    out.push({ kind, id, zone: int(o.zone, 1, 1, 5), need, have: int(o.have, 0, 0, need), reward: int(o.reward, 0, 0, 1e8) });
+  }
+  return out;
+}
+
+function readFound(v: any): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const id of Object.keys(FIND_BY_ID)) {
+    const n = int(v[id], 0, 0, 1e6);
+    if (n > 0 && id !== 'logpage') out[id] = n;
+  }
+  return out;
+}
+
 function readPlayer(p: any): PlayerSave {
   const st = p?.stats ?? {};
   return {
@@ -186,10 +211,12 @@ function readPlayer(p: any): PlayerSave {
     sled: int(p?.sled, 0, 0, SLEDS.length - 1), broom: int(p?.broom, 0, 0, BROOMS.length - 1),
     cargo: readCargo(p?.cargo, 80),
     inventory: readCounts(p?.inventory, 20),
+    orders: readOrders(p?.orders),
+    found: readFound(p?.found),
     stats: {
       blocks: int(st.blocks, 0, 0, 1e9), finds: int(st.finds, 0, 0, 1e9), swept: num(st.swept, 0, 0, 1),
       tricks: int(st.tricks, 0, 0, 1e9), bestCombo: int(st.bestCombo, 0, 0, 1e6), distance: num(st.distance, 0, 0, 1e12),
-      airtime: num(st.airtime, 0, 0, 1e9), sold: int(st.sold, 0, 0, 1e13),
+      airtime: num(st.airtime, 0, 0, 1e9), sold: int(st.sold, 0, 0, 1e13), orders: int(st.orders, 0, 0, 1e9), stars: int(st.stars, 0, 0, 1e9),
     },
   };
 }

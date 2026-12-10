@@ -1,5 +1,7 @@
 // The heads-up display while skating: coins, sled, tool, flow, compass, zone, hull, friends, build bar.
 import { LAKE_R, SHIP, SHORE, SLEDS, STATIONS, TOOLS, TRICKS, ZONE_NAMES, type StationKind } from '../core/config';
+import { currentGoal } from '../core/goals';
+import { orderName } from '../core/orders';
 import type { Ctx } from './ctx';
 import { button, coinToken, crystal, h, icon, retrigger, setText, toggle } from './dom';
 import { bearing, fmt, relBearing, slotsUsed } from './format';
@@ -10,7 +12,7 @@ const HEX = 'M40 3 77 24 77 68 40 89 3 68 3 24Z';
 const DEP_CAP = 16;   // up to this many slots the sled is drawn as little ice blocks, above it as a bar
 const STATION_KEYS: StationKind[] = ['crew', 'machine', 'lamp'];
 
-interface Marker { el: HTMLElement; dist: HTMLElement | null; x: number; z: number; on: boolean; shownX: number; edge: boolean }
+interface Marker { el: HTMLElement; dist: HTMLElement | null; x: number; z: number; on: boolean; shownX: number; edge: boolean; wanted: boolean; wantedShown: boolean; under: boolean }
 
 export function createHud(ctx: Ctx) {
   const { game } = ctx;
@@ -28,7 +30,14 @@ export function createHud(ctx: Ctx) {
   const hullFill = h('div', 'hull-fill');
   const hullNum = h('span', 'hull-num');
   const hull = h('div', 'hull hidden', h('div', 'hull-ship', hullFill), h('div', 'hull-text', h('span', 'hull-label', 'Hull'), hullNum));
-  const left = h('div', 'hud-left', coins, sled, hull);
+  // the buyer's orders: three tags, shown once the first load is sold
+  const orderRows = [0, 1, 2].map(() => {
+    const gem = h('i', 'order-gem'), name = h('span', 'order-name'), n = h('span', 'order-n'), pay = h('span', 'order-pay');
+    const el = h('div', 'order slab gone', gem, name, n, pay);
+    return { el, name, n, pay, sig: '' };
+  });
+  const orders = h('div', 'orders hidden', h('div', 'orders-head', 'The buyer wants'), ...orderRows.map((r) => r.el));
+  const left = h('div', 'hud-left', coins, sled, hull, orders);
 
   // ----- top right: time, map, menu, friends -----
   const sky = h('div', 'sky');
@@ -48,18 +57,27 @@ export function createHud(ctx: Ctx) {
   const coreSegs = [1, 2, 3, 4, 5].map((n) => h('i', 'l' + n));
   const core = h('div', 'core', ...coreSegs);
   const zone = h('div', 'zone', core, h('div', 'zone-text', zoneName, zoneSub));
-  const centre = h('div', 'hud-top', compass, zone);
+  // what to do next: shares its place with the zone name, which covers it for a moment
+  const goalTag = h('span', 'goal-tag', 'Next');
+  const goalText = h('span', 'goal-text');
+  const goalSub = h('span', 'goal-sub');
+  const goalFill = h('i', 'goal-fill');
+  const goal = h('div', 'goal hidden', goalTag, h('div', 'goal-body', goalText, goalSub), h('div', 'goal-bar', goalFill));
+  const under = h('div', 'under', zone, goal);
+  const centre = h('div', 'hud-top', compass, under);
 
   const mk = (cls: string, kid: HTMLElement | string, withDist: boolean): Marker => {
     const dist = withDist ? h('span', 'mk-dist') : null;
     const body = typeof kid === 'string' ? h('span', 'mk-letter', kid) : kid;
     const el = h('div', 'mk ' + cls, cls === 'mk-cabin' || cls === 'mk-ship' ? h('span', 'mk-flag', body) : body, dist);
+    el.style.opacity = '0';   // shown by placeMarker once it has a place
     markers.append(el);
-    return { el, dist, x: 0, z: 0, on: false, shownX: NaN, edge: false };
+    return { el, dist, x: 0, z: 0, on: false, shownX: NaN, edge: false, wanted: false, wantedShown: false, under: false };
   };
   const cardinals = [mk('mk-card', 'N', false), mk('mk-card', 'E', false), mk('mk-card', 'S', false), mk('mk-card', 'W', false)];
   const cabinMk = mk('mk-cabin', icon('cabin'), true);
   const shipMk = mk('mk-ship', icon('ship'), true);
+  const starMk = mk('mk-star', h('span', 'mk-flag', icon('star')), true);
   const stationMks = [0, 1, 2].map(() => mk('mk-station', h('span', 'mk-dot'), false));
   const findMks = [0, 1, 2].map(() => mk('mk-find', h('span', 'mk-gem'), false));
   cabinMk.x = SHORE.x; cabinMk.z = SHORE.z; cabinMk.on = true;
@@ -105,6 +123,8 @@ export function createHud(ctx: Ctx) {
   let flowShown = -1, multShown = 0, speedShown = -1, hullShown = -1, zoneShown = -1, zoneT = 0, skyShown = -1, night = false;
   let chipsKey = '', compassW = 0, pxPerRad = 1, headingShown = NaN, mapT = 0, distT = 0;
   let promptOn = false, buildOn = false;
+  let leftN = 0, leftH = 0;
+  let goalKey = '', goalT = 0, goalProg = -1, goalReady = false, cabinCall = false, zoning = false, ordersOn = false;
 
   const measure = () => {
     compassW = compass.clientWidth || 320;
@@ -128,6 +148,7 @@ export function createHud(ctx: Ctx) {
   offs.push(game.bus.on('hull', () => retrigger(hull, 'pulse')));
   offs.push(game.bus.on('blockLoaded', () => retrigger(sled, 'bump')));
 
+
   function placeMarker(m: Marker, heading: number, px: number, pz: number, b?: number, leaves = b !== undefined): void {
     if (!m.on) { if (m.shownX === m.shownX) { m.el.style.opacity = '0'; m.shownX = NaN; } return; }
     const rel = relBearing(heading, b ?? bearing(px, pz, m.x, m.z));
@@ -141,6 +162,7 @@ export function createHud(ctx: Ctx) {
       m.el.style.transform = `translate3d(${x}px,0,0)`; m.shownX = x;
     }
     if (edge !== m.edge) { m.edge = edge; m.el.classList.toggle('edge', edge); }
+    if (m.wanted !== m.wantedShown) { m.wantedShown = m.wanted; m.el.classList.toggle('wanted', m.wanted); }
   }
 
   function frame(dt: number): void {
@@ -238,6 +260,62 @@ export function createHud(ctx: Ctx) {
       if (!first) zoneT = Math.max(zoneT, 3.2);
     }
     if (zoneT > 0) { zoneT -= dt; toggle(zone, 'show', zoneT > 0); }
+    if (zoneT > 0 !== zoning) { zoning = zoneT > 0; toggle(under, 'zoning', zoning); }
+
+    // the goal: a few times a second is plenty
+    goalT -= dt;
+    if (goalT <= 0) {
+      goalT = 0.2;
+      const g = currentGoal(st, ctx.touchSeen);
+      const key = g ? g.key : '';
+      if (key !== goalKey) {
+        const first = goalKey === '';
+        goalKey = key;
+        toggle(goal, 'hidden', !g);
+        if (g && !first) retrigger(goal, 'swap');
+      }
+      if (g) {
+        setText(goalText, g.text);
+        setText(goalSub, g.sub);
+        const pr = g.progress === null ? -1 : Math.round(g.progress * 200);
+        if (pr !== goalProg) {
+          goalProg = pr;
+          toggle(goal, 'bar', pr >= 0);
+          if (pr >= 0) goalFill.style.transform = `scaleX(${(pr / 200).toFixed(3)})`;
+        }
+        if (g.ready !== goalReady) { goalReady = g.ready; toggle(goal, 'ready', goalReady); setText(goalTag, goalReady ? 'Go' : 'Next'); }
+      }
+      const call = !!g && g.cabin && !st.nearShore;
+      if (call !== cabinCall) { cabinCall = call; toggle(cabinMk.el, 'call', call); }
+
+      // toasts start below whatever the left column holds right now
+      if (--leftN <= 0) {
+        leftN = 5;
+        const hgt = left.offsetHeight;
+        if (hgt > 0 && hgt !== leftH) { leftH = hgt; ctx.root.style.setProperty('--left-h', hgt + 'px'); }
+      }
+
+      // orders
+      const showOrders = p.orders.length > 0 && (p.stats.sold > 0 || p.totalEarned > 0);
+      if (showOrders !== ordersOn) { ordersOn = showOrders; toggle(orders, 'hidden', !ordersOn); }
+      if (ordersOn) {
+        for (let i = 0; i < orderRows.length; i++) {
+          const row = orderRows[i], o = p.orders[i];
+          const sg = o ? `${o.kind}:${o.id}:${o.zone}:${o.need}:${o.have}:${o.reward}` : '';
+          if (sg === row.sig) continue;
+          const grew = !!o && row.sig.startsWith(`${o.kind}:${o.id}:${o.zone}:${o.need}:`);
+          row.sig = sg;
+          toggle(row.el, 'gone', !o);
+          if (!o) continue;
+          row.el.dataset.z = String(o.zone);
+          toggle(row.el, 'blocks', o.kind === 'block');
+          row.name.textContent = orderName(o);
+          row.n.textContent = `${o.have}/${o.need}`;
+          row.pay.textContent = '+' + fmt(o.reward);
+          retrigger(row.el, grew ? 'tick' : 'new');
+        }
+      }
+    }
 
     // time of day
     const t = ((st.lake.time % 1) + 1) % 1;
@@ -276,6 +354,11 @@ export function createHud(ctx: Ctx) {
       nearest(info.stations, stationMks, b.x, b.z, 9999);
       nearest(info.finds, findMks, b.x, b.z, 260);
     }
+    const star = st.mode === 'play' ? st.star : null;
+    if (!!star !== starMk.on || (star && (star.x !== starMk.x || star.z !== starMk.z))) {
+      starMk.on = !!star; if (star) { starMk.x = star.x; starMk.z = star.z; }
+      headingShown = NaN;
+    }
     const hd = b.heading;
     if (Math.abs(hd - headingShown) > 0.0015 || headingShown !== headingShown || mapT === 0.3) {
       headingShown = hd;
@@ -283,6 +366,11 @@ export function createHud(ctx: Ctx) {
       for (let i = 0; i < 4; i++) { cardinals[i].on = true; placeMarker(cardinals[i], hd, b.x, b.z, (i * Math.PI) / 2); }
       placeMarker(cabinMk, hd, b.x, b.z);
       placeMarker(shipMk, hd, b.x, b.z);
+      placeMarker(starMk, hd, b.x, b.z);
+      for (const m of [cabinMk, shipMk]) {
+        const under = starMk.on && Math.abs(m.shownX - starMk.shownX) < 34;
+        if (under !== m.under) { m.under = under; m.el.classList.toggle('under', under); }
+      }
       for (const m of stationMks) placeMarker(m, hd, b.x, b.z, undefined, true);
       for (const m of findMks) placeMarker(m, hd, b.x, b.z, undefined, true);
     }
@@ -291,6 +379,7 @@ export function createHud(ctx: Ctx) {
       distT = 0.25;
       setText(cabinMk.dist!, metres(Math.hypot(SHORE.x - b.x, SHORE.z - b.z)));
       setText(shipMk.dist!, metres(Math.hypot(b.x, b.z)));
+      if (st.star) setText(starMk.dist!, metres(Math.hypot(st.star.x - b.x, st.star.z - b.z)));
     }
 
     // the shore prompt and the build bar
@@ -305,19 +394,21 @@ export function createHud(ctx: Ctx) {
     if (any !== buildOn) { buildOn = any; toggle(build, 'hidden', !any); }
   }
 
-  function nearest(list: { x: number; z: number }[], into: Marker[], px: number, pz: number, maxD: number): void {
+  function nearest(list: { x: number; z: number; wanted?: boolean }[], into: Marker[], px: number, pz: number, maxD: number): void {
     // the few closest ones; lists are short (stations) or a few hundred (finds), and this runs 3 times a second
     const best: number[] = [], bestD: number[] = [];
     for (let i = 0; i < list.length; i++) {
-      const d = Math.hypot(list[i].x - px, list[i].z - pz);
-      if (d > maxD || d < 3) continue;
+      let d = Math.hypot(list[i].x - px, list[i].z - pz);
+      if (d < 3) continue;
+      if (list[i].wanted) d *= 0.4;   // what the buyer has asked for shows from further away, and first
+      if (d > maxD) continue;
       let k = best.length;
       while (k > 0 && bestD[k - 1] > d) k--;
       if (k < into.length) { best.splice(k, 0, i); bestD.splice(k, 0, d); if (best.length > into.length) { best.pop(); bestD.pop(); } }
     }
     for (let k = 0; k < into.length; k++) {
       const m = into[k];
-      if (k < best.length) { m.on = true; m.x = list[best[k]].x; m.z = list[best[k]].z; } else m.on = false;
+      if (k < best.length) { m.on = true; m.x = list[best[k]].x; m.z = list[best[k]].z; m.wanted = list[best[k]].wanted === true; } else m.on = false;
     }
   }
 

@@ -15,6 +15,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'first-find', name: 'What is that?', name_de: 'Was ist denn das?', description: 'Free something that was frozen in the ice.', description_de: 'Befreie etwas, das im Eis eingefroren war.', icon: '🐟' },
   { id: 'first-sale', name: 'Open for business', name_de: 'Geschäft eröffnet', description: 'Sell a sled load at the cabin.', description_de: 'Verkaufe eine Schlittenladung bei der Hütte.', icon: '🪙' },
   { id: 'fell-in', name: 'Refreshing', name_de: 'Erfrischend', description: 'Skate into open water.', description_de: 'Fahr ins offene Wasser.', icon: '💦' },
+  { id: 'first-order', name: 'Special delivery', name_de: 'Sonderlieferung', description: 'Bring the buyer everything on one of the order tags.', description_de: 'Bring dem Käufer alles, was auf einem seiner Auftragszettel steht.', icon: '🏷️' },
+  { id: 'star', name: 'Wish granted', name_de: 'Wunsch erfüllt', description: 'Catch a fallen star before it fades.', description_de: 'Fang eine Sternschnuppe, bevor sie erlischt.', icon: '🌠' },
   { id: 'swept-10', name: 'Tidy', name_de: 'Ordentlich', description: 'Sweep a tenth of the lake’s snow away.', description_de: 'Wisch einen Zehntel des Schnees vom See.', icon: '🧹' },
   { id: 'tool-saw', name: 'Hand saw', name_de: 'Handsäge', description: 'Buy the hand saw.', description_de: 'Kauf die Handsäge.', icon: '🪚' },
   { id: 'spin-360', name: 'Full turn', name_de: 'Ganze Drehung', description: 'Land a clean 360 spin.', description_de: 'Lande eine saubere 360-Grad-Drehung.', icon: '🌀' },
@@ -30,6 +32,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'tool-drill', name: 'Hot-water drill', name_de: 'Heisswasserbohrer', description: 'Buy the hot-water drill.', description_de: 'Kauf den Heisswasserbohrer.', icon: '♨️' },
   { id: 'first-lock', name: 'She moves', name_de: 'Sie bewegt sich', description: 'Cut the first piece of ancient ice from the ship’s hull.', description_de: 'Schneide das erste Stück uraltes Eis vom Rumpf des Schiffs.', icon: '⚓' },
   { id: 'all-pages', name: 'The whole story', name_de: 'Die ganze Geschichte', description: 'Find all six pages of the ship’s log.', description_de: 'Finde alle sechs Seiten des Logbuchs.', icon: '📖' },
+  { id: 'all-finds', name: 'Curator', name_de: 'Die ganze Sammlung', description: 'Take one of every kind of find out of the ice.', description_de: 'Hol von jeder Art Fund eines aus dem Eis.', icon: '🗃️' },
   { id: 'tool-rig', name: 'Cutting rig', name_de: 'Schneidrahmen', description: 'Buy the cutting rig.', description_de: 'Kauf den Schneidrahmen.', icon: '🛠️' },
   { id: 'ship-free', name: 'Spring', name_de: 'Frühling', description: 'Free the ship.', description_de: 'Befreie das Schiff.', icon: '🌸' },
 ];

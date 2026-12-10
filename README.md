@@ -9,10 +9,12 @@ A browser game for [Toki](https://playtoki.app). You skate across a huge frozen 
 | Skate | `W` `A` `S` `D` or arrow keys | left stick |
 | Drift | `Shift` | Drift button |
 | Jump (spin in the air by steering) | `Space` | Jump button |
-| Use your tool | `E`, `F` or the mouse button | Cut button |
+| Use your tool | `E`, `F` or the mouse button | Tool button |
 | Trade at the cabin | `E` or `Enter` on the jetty | Trade button |
 | Map, journal, menu | `M`, `J`, `Esc` | buttons at the top |
 | Place a crew, machine or heat lamp | `1`, `2`, `3` | build bar |
+
+The buyer at the cabin hangs out three orders: bring exactly what is on a tag and there is a bonus on top. At night a star can fall on the lake; reach it before it fades and it pays well. The line under the compass always names the next thing to do, and the journal keeps a catalogue of every kind of find.
 
 A gamepad works too. Progress is saved in the browser (and by Toki, across devices, when you are signed in).
 
@@ -60,7 +62,7 @@ On Cloudflare's free plan the relay is good for roughly 14 hours of four-player 
 
 ## Publishing on Toki
 
-Every push to `main` builds the game and puts it on Toki (`.github/workflows/toki.yml`). The game's page (title, texts, leaderboards, achievements) comes from `toki.json`; the cover picture is `promo/cover.jpg` and is added once on the game's edit page on Toki.
+Every push to `main` builds the game and puts it on Toki (`.github/workflows/toki.yml`). The game's page (title, texts, cover, screenshots, leaderboards, achievements) comes from `toki.json`; the cover and the screenshots it names are in `public/toki/`. A new `version` there is announced to players with its `update_title` and `notes`.
 
 ## Credits
 

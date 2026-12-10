@@ -130,6 +130,12 @@ export const TRICKS = {
   flowMax: 5, flowDecay: 0.22,
 };
 
+/**
+ * Falling stars: at night one lands on the lake now and then and waits a while to be caught.
+ * blocks: its prize, in blocks of the deepest ice the player's tool cuts.
+ */
+export const STAR = { firstS: 30, everyS: 95, spreadS: 50, fallS: 2.2, lifeS: 60, nearM: 85, farM: 170, reachM: 4.5, blocks: 30 };
+
 /** Automation. */
 export const AUTO = {
   crewBlockS: 9,          // one crew cuts a block every this many seconds
