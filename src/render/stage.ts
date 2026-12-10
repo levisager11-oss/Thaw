@@ -29,6 +29,8 @@ const GRADE_SHADER = {
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb * uExposure;
+      float sum = c.r + c.g + c.b;
+      if (!(sum >= 0.0 && sum < 1.0e6)) c = vec3(0.0);   // a broken pixel stays one dark pixel
       // a touch of colour: cool shadows, warm lights
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(l), c, 1.08);
@@ -43,6 +45,20 @@ const GRADE_SHADER = {
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
+
+// What the bloom picks up: the bright pixels, as three's own high pass does, but never one that is not a number
+// (or endless), and none brighter than a few times the sun's disc, the brightest thing there is (about 85).
+// One such pixel, from any shader, would be blurred over the whole picture and turn it black or white.
+const BLOOM_PICK = /* glsl */ `
+  varying vec2 vUv; uniform sampler2D tDiffuse; uniform vec3 defaultColor; uniform float defaultOpacity, luminosityThreshold, smoothWidth;
+  void main() {
+    vec4 texel = texture2D(tDiffuse, vUv);
+    vec4 none = vec4(defaultColor, defaultOpacity);
+    float v = dot(texel.rgb, vec3(0.2126, 0.7152, 0.0722));
+    bool sane = v >= 0.0 && v < 30000.0;   // false for a broken value, whatever the comparison
+    float alpha = sane ? smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, v) : 0.0;
+    gl_FragColor = sane ? mix(none, vec4(clamp(texel.rgb, 0.0, 256.0), texel.a), alpha) : none;
+  }`;
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -157,6 +173,8 @@ export class Stage {
     this.bloom = null;
     if (this.tier.bloom) {
       this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.38, 0.7, 3.2);
+      this.bloom.materialHighPassFilter.fragmentShader = BLOOM_PICK;
+      this.bloom.materialHighPassFilter.needsUpdate = true;
       this.composer.addPass(this.bloom);
     }
     this.grade = new ShaderPass(GRADE_SHADER);
