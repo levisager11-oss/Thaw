@@ -442,7 +442,9 @@
 .thaw-ui .tbtn-jump { width: 72px; height: 82px; right: calc(var(--pad-r) + 58px); bottom: calc(var(--pad-b) + 104px); }
 
 /* ================================================================ panels */
-.thaw-ui .panels { position: absolute; inset: 0; z-index: 50; display: none; place-items: center; padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l); }
+/* The one grid cell is exactly the screen (minus the padding), never the panel's content height:
+   otherwise a panel's max-height of 100% grows with its content and the list inside can't scroll. */
+.thaw-ui .panels { position: absolute; inset: 0; z-index: 50; display: none; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: var(--pad-t) var(--pad-r) var(--pad-b) var(--pad-l); }
 .thaw-ui[data-panel]:not([data-panel="none"]) .panels { display: grid; }
 .thaw-ui .scrim { position: absolute; inset: 0; background: rgba(3, 12, 20, 0.4); pointer-events: auto; animation: thaw-fade 0.3s; }
 .thaw-ui[data-panel="menu"] .scrim, .thaw-ui[data-panel="card"] .scrim { background: rgba(3, 12, 20, 0.66); }
@@ -466,7 +468,7 @@
 .thaw-ui .panel-head .back { margin-left: -10px; }
 .thaw-ui .panel-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .thaw-ui .panel-title h2 { font: italic 800 34px/0.95 var(--display); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 4px; }
-.thaw-ui .panel-scroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 2px 22px 22px 26px; scrollbar-width: thin; scrollbar-color: rgba(143, 227, 255, 0.35) transparent; }
+.thaw-ui .panel-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 2px 22px 22px 26px; scrollbar-width: thin; scrollbar-color: rgba(143, 227, 255, 0.35) transparent; }
 .thaw-ui h3.section { display: flex; align-items: center; gap: 10px; font: italic 800 16px/1 var(--display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ice); margin: 20px 0 9px; }
 .thaw-ui h3.section::after { content: ""; flex: 1; height: 2px; background: linear-gradient(90deg, var(--line-strong), transparent); }
 .thaw-ui h3.section:first-child { margin-top: 4px; }
