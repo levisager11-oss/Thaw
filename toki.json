@@ -7,10 +7,10 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "1.1.1",
-  "update_title": "Fallen stars no longer black out the screen",
+  "version": "1.1.2",
+  "update_title": "Scroll the cabin and the menus on your phone",
   "notes": [
-    "Fixed: looking towards a fallen star could turn the whole screen black"
+    "Fixed: on phones, the buyer's cabin, the journal and other long windows ran off the bottom of the screen and could not be scrolled"
   ],
   "score_order": "high",
   "score_format": "points",
