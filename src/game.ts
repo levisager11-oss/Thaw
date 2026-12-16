@@ -280,6 +280,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     if ((autoJump -= dt) < 0) { autoJump = 5 + Math.random() * 5; auto.jumpQueued = true; }
     return auto;
   }
+  let driver: (dt: number) => InputState = pilot;   // promo scripts can skate in their own way
 
   // ---------- quality that follows the frame rate ----------
   const autoQ = { locked: settings.quality !== 'auto', acc: 0, n: 0, good: 0, downs: 0 };
@@ -315,7 +316,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   function tick(dt: number, realDt: number): void {
     input.frame(dt);
     const frozen = state.paused && net.status !== 'open';
-    const inp = autopilot && state.mode === 'play' ? pilot(dt) : input.state;
+    const inp = autopilot && state.mode === 'play' ? driver(dt) : input.state;
     if (settings.invertSteer && inp === input.state) inp.steer = -inp.steer;
     view.braking = inp.throttle < -0.3;
     const steps = Math.max(1, Math.ceil(dt / (1 / 60)));
@@ -347,7 +348,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     /** Take over the clock: afterwards only step() moves the game. */
     hold(on: boolean) { manual = on; last = performance.now(); },
     step(dt: number, n = 1) { for (let k = 0; k < n; k++) tick(dt, dt); },
-    pilot(on: boolean) { autopilot = on; },
+    pilot(on: boolean | ((dt: number) => InputState)) { autopilot = on !== false; driver = typeof on === 'function' ? on : pilot; },
   };
   void _sc;
 }
