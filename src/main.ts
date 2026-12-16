@@ -9,7 +9,13 @@ function fail(err: unknown): void {
   if (boot) { boot.style.letterSpacing = '0'; boot.style.padding = '24px'; boot.style.textAlign = 'center'; boot.textContent = 'Thaw could not start. It needs a browser with WebGL 2.'; }
 }
 
-try {
-  startThaw(canvas, ui);
-  boot?.remove();
-} catch (err) { fail(err); }
+function start(): void {
+  try {
+    startThaw(canvas, ui);
+    boot?.remove();
+  } catch (err) { fail(err); }
+}
+
+// Recording mode for promo videos (?record=1, see record/promo.ts); players never load it.
+if (new URLSearchParams(location.search).get('record') === '1') void import('./record/promo').then((m) => m.startPromo(start));
+else start();
