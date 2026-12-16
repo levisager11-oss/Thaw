@@ -160,27 +160,30 @@ function film(T: Handle, q: URLSearchParams, seed: number): void {
       const s = size(a), u = Math.cos(a + from) * s * dir, v = Math.sin(a + from) * s * LONG;
       return [cx + rx * u + fx * v, cz + rz * u + fz * v];
     };
-    lake.time = 0.46 + rnd() * 0.02;
+    lake.time = 0.485 + rnd() * 0.015;
     const p0 = pt(0), p1 = pt(0.2);
     place(p0[0], p0[1], Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])), 6);
-    let out = 0, home = false;
+    let out = 0, loop = rnd() * TAU;
     aim = () => {};
     drive = (dt) => {
       const s = size(th);
-      if (time < 80) {
+      if (time < 56) {
         for (let g = 0; g < 400; g++) { const p = pt(th); if (Math.hypot(p[0] - b.x, p[1] - b.z) > 3 + b.speed * 0.28) break; th += 0.02; }
         const p = pt(th); towards(p[0], p[1], 3);
         const most = Math.max(6, s * 1.35);   // slower where the curve is tight
         inp.throttle = b.speed > most * 1.15 ? -0.6 : b.speed > most ? 0 : 1;
       } else {
-        // the last lap: past the camera and out over the mirror towards the northern lights
-        const x = cx - fx * 34 + rx * 4, z = cz - fz * 34 + rz * 4;
-        home ||= Math.hypot(x - b.x, z - b.z) < 9;
-        if (home) towards(x + fx * 400, z + fz * 400, 3); else towards(x, z, 3);
-        inp.throttle = 1;
+        // the last laps: figures of eight on the mirror in front of the camera, drawn in light
+        loop += dt * 0.8;
+        P.sled = 0;
+        const u = Math.sin(loop) * 4.6, v = 15 + Math.sin(loop * 2) * 4.5;
+        towards(cx - fx * (48 - v) + rx * u, cz - fz * (48 - v) + rz * u, 3);
+        b.flow = Math.max(b.flow, 2.5 + Math.sin(time * 0.35) * 2);
+        const gap = Math.hypot(cx - fx * (48 - v) + rx * u - b.x, cz - fz * (48 - v) + rz * u - b.z);
+        inp.throttle = gap > 14 ? 1 : b.speed > 8 ? -0.4 : b.speed > 6.5 ? 0 : 1;
       }
       out += (s - out) * Math.min(1, dt * 0.8);
-      const down = smooth((time - 52) / 30), mix = (u: number, v: number) => u + (v - u) * down;
+      const down = smooth((time - 33) / 27), mix = (u: number, v: number) => u + (v - u) * down;
       const D = mix(24 + out * 2.7, 48), tilt = mix(0.96, 0.06), pitch = mix(0.96, -0.1);
       const ang = face + Math.sin(time * 0.05) * 0.12 * (1 - down), H = Math.cos(tilt) * D, hx = Math.sin(ang), hz = -Math.cos(ang);
       shot.pos.set(cx - hx * H, Math.sin(tilt) * D, cz - hz * H);
