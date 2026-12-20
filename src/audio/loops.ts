@@ -5,7 +5,15 @@ import { Kit, clamp, rand } from './kit';
 export interface FrameState {
   speed: number; slip: number; airborne: boolean; cutting: boolean; tool: number;
   night: number; zone: number; paused: boolean; spring: boolean;
+  /** The lake the player is on ("home", "tarn", "bay"). */
+  lake?: string;
 }
+
+/** Recorded ambience per lake: sample name (`setSample`) and how loud it sits. */
+const AMBIENCE: Record<string, { sample: string; level: number }> = {
+  tarn: { sample: 'amb_tarn', level: 0.5 },
+  bay: { sample: 'amb_bay', level: 0.5 },
+};
 
 interface ToolLoop { tool: number; out: GainNode; level: number; stop(): void }
 
@@ -17,6 +25,7 @@ export class Loops {
   private windLp: BiquadFilterNode; private windGain: GainNode;
   private water: { gain: GainNode } | null = null;
   private tool: ToolLoop | null = null;
+  private amb = new Map<string, { src: AudioBufferSourceNode; gain: GainNode }>();
   private pickT = 0;
   private birdT = 3;
 
@@ -73,11 +82,38 @@ export class Loops {
     kit.aim(this.carveHp.frequency, 2200 + 2600 * carve, 0.1);
 
     const spring = s.spring ? 1 : 0;
-    kit.aim(this.windGain.gain, (0.016 + 0.055 * sp + 0.028 * clamp(s.night, 0, 1)) * (1 - 0.5 * spring), 0.5);
+    // the new lakes' recorded ambience takes over from the made wind once it has loaded
+    const recorded = this.frameAmbience(s);
+    kit.aim(this.windGain.gain, (0.016 + 0.055 * sp + 0.028 * clamp(s.night, 0, 1)) * (1 - 0.5 * spring) * (recorded ? 0.3 : 1), 0.5);
     kit.aim(this.windLp.frequency, 380 + 950 * sp, 0.4);
 
     this.frameTool(dt, s);
     this.frameSpring(dt, s.spring);
+  }
+
+  // ---------- recorded ambience ----------
+  /** Fades each lake's loop in on its own lake and out elsewhere. Returns whether one is playing here. */
+  private frameAmbience(s: FrameState): boolean {
+    const kit = this.kit;
+    let here = false;
+    for (const [lake, def] of Object.entries(AMBIENCE)) {
+      let a = this.amb.get(lake);
+      const buf = kit.sampleBuffer(def.sample);
+      const on = !!buf && s.lake === lake && !s.spring;
+      if (!a) {
+        if (!on || !buf) continue;
+        const src = kit.ctx.createBufferSource();
+        src.buffer = buf; src.loop = true;
+        const gain = kit.ctx.createGain(); gain.gain.value = 0;
+        src.connect(gain); gain.connect(kit.loops);
+        src.start();
+        a = { src, gain };
+        this.amb.set(lake, a);
+      }
+      kit.aim(a.gain.gain, on ? def.level : 0, on ? 1.2 : 0.6);
+      if (on) here = true;
+    }
+    return here;
   }
 
   // ---------- tools ----------

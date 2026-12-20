@@ -7,17 +7,10 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "2.0",
-  "update_title": "Two new lakes, and a guided first trip",
+  "version": "2.0.1",
+  "update_title": "The new lakes sound like themselves",
   "notes": [
-    "New lake: High Tarn, a small, deep mountain lake of clear blue ice. It opens when you buy the hand saw.",
-    "New lake: Whalebone Bay, on the northern sea. Salty ice, long nights, leads of open water that drift across the bay. It opens with the ice auger.",
-    "Each new lake has its own finds to take out of the ice, its own story in six pages, and something big frozen in the middle to free: a mail plane and an old whale.",
-    "Watch out on the new lakes: gusts come down off the mountains, the ice over warm springs is thin, and the leads in the bay move.",
-    "A new start: the first trip now shows you step by step how to sweep, look into the ice, cut, haul and sell, and the buyer adds a welcome to your first load.",
-    "The cabin and the menu have a list of the lakes. Travel from the cabin; your coins and gear come with you, and each lake keeps its own crews.",
-    "Six new achievements and three new high-score lists: the fastest thaw on each new lake and the most kinds of finds.",
-    "When you play together, the host picks the lake and everyone in the room comes along."
+    "High Tarn and Whalebone Bay now have their own recorded sounds: cold mountain wind over the tarn, and creaking sea ice, lapping water and a far-off whale in the bay."
   ],
   "score_order": "high",
   "score_format": "points",

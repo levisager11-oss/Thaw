@@ -45,6 +45,9 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   const view = new GameView(canvas, state, world, bus, startQuality(settings));
   const recorder = new Recorder(canvas, bus);
   audio.setVolumes(settings.master, settings.sfx, settings.music);
+  // recorded ambience of the two mountain/sea lakes; loaded after the first tap, the made wind stays if a file fails
+  audio.setSample('amb_tarn', `${import.meta.env.BASE_URL}audio/tarn.mp3`);
+  audio.setSample('amb_bay', `${import.meta.env.BASE_URL}audio/bay.mp3`);
 
   let offlineEarned = 0;
   if (loaded && loaded.awayS > 90 && !state.lake.finished) offlineEarned = sim.creditOffline(loaded.awayS);
@@ -391,7 +394,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     const day = view.stage.daylight;
     audio.frame(dt, {
       speed: state.body.speed, slip: state.body.slip, airborne: state.body.airborne, cutting: state.body.cutting, tool: state.player.tool,
-      night: day.night, zone: state.zone, paused: frozen || state.mode === 'intro', spring: state.mode === 'spring' || view.look.spring > 0.5,
+      night: day.night, zone: state.zone, paused: frozen || state.mode === 'intro', spring: state.mode === 'spring' || view.look.spring > 0.5, lake: world.kind,
     });
     if ((guideT -= realDt) <= 0) { guideT = 0.2; view.guide = api.guidePoint(); }
     ui.frame(dt);
