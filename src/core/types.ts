@@ -234,7 +234,7 @@ export interface AudioAPI {
   unlock(): void;
   setVolumes(master: number, sfx: number, music: number): void;
   /** Called every frame with what the skater does, for the skate and wind sounds. */
-  frame(dt: number, s: { speed: number; slip: number; airborne: boolean; cutting: boolean; tool: number; night: number; zone: number; paused: boolean; spring: boolean }): void;
+  frame(dt: number, s: { speed: number; slip: number; airborne: boolean; cutting: boolean; tool: number; night: number; zone: number; paused: boolean; spring: boolean; lake?: string }): void;
   /** Swap one of the built-in pieces of music for a file (hook for real tracks later). */
   setTrack(name: 'day' | 'night' | 'finale' | 'spring', url: string | null): void;
   /** Swap a built-in sound for a file. */

@@ -1,4 +1,5 @@
-// Thaw's sound: everything is synthesised in the browser with WebAudio, no files.
+// Thaw's sound: synthesised in the browser with WebAudio. The one exception is two recorded ambience
+// loops (public/audio/tarn.mp3, bay.mp3) for the new lakes; the made wind stands in until they load.
 //
 //   createAudio(bus) → AudioAPI
 //
@@ -17,6 +18,7 @@
 //   coins (offline / gift), coinsCrew, sell, bought, trick, flow, jump, land, landBad, driftStart,
 //   driftEnd, splash, cutDone, blockLoaded, findFreed, findSeen, page, sledFull, tooDeep, deny,
 //   stationPlaced, pileCollected, hull, enterShore, zone, dayPhase, crack, crackBig,
+//   amb_tarn, amb_bay (recorded ambience loops of High Tarn and Whalebone Bay, played by loops.ts),
 //   finale0, finale1, finale2, finale3, click, open, close, buy, peerJoin, peerLeave
 import type { AudioAPI, Bus, GameEvents } from '../core/types';
 import { Kit, clamp } from './kit';

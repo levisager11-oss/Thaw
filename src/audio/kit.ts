@@ -93,6 +93,8 @@ export class Kit {
   setSampleBuffer(name: string, buf: AudioBuffer | null): void {
     if (buf) this.samples.set(name, buf); else this.samples.delete(name);
   }
+  /** The decoded file set for a sound, if it has loaded. */
+  sampleBuffer(name: string): AudioBuffer | null { return this.samples.get(name) ?? null; }
   /** Plays the file set for this sound, if any. Returns whether it did. */
   sample(name: string, g = 1, rate = 1, pan = 0, send = 0.15): boolean {
     const buf = this.samples.get(name);
