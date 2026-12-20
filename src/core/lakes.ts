@@ -68,7 +68,7 @@ export const LAKES: Record<LakeId, LakeDef> = {
     arrive: 'Salty ice is soft: it cuts fast, but blocks fetch less. Leads of open water drift across the bay. Jump them or skate round. The nights are long up here.',
     r: LAKE_R, zoneR: [0, LAKE_R, 330, 238, 156, 78], minZone: 1,
     shore: SHORE, spawn: SPAWN,
-    centre: { model: 'whale', name: 'the Old Grey', label: 'Whale', around: 'around the old whale', length: 30, beam: 9, heading: -0.45, locks: 44, lockValue: 2100, sunk: -5.2, afloat: -1, lampThawS: 32 },
+    centre: { model: 'whale', name: 'the Old Grey', label: 'Whale', around: 'around the old whale', length: 30, beam: 9, heading: -0.45, locks: 44, lockValue: 2100, sunk: -5.2, afloat: -0.3, lampThawS: 32 },
     pageZones: [1, 2, 3, 3, 4, 5], pagesName: 'the harbour master’s book',
     unlockTool: 2, blockMul: 0.8, cutMul: 0.75, refreezeS: 120, bare: 0.8, polar: true, danger: 'leads',
   },
