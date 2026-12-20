@@ -180,6 +180,7 @@ export function createPanels(ctx: Ctx) {
   // map
   // =====================================================================
   const canvas = h('canvas', 'map-canvas');
+  const mapTitle = h('h2', null, 'The lake');
   const swept = h('div', 'map-swept');
   const legend = h('div', 'map-legend', h('span', 'leg leg-title', 'Finds in'));
   for (let d = 1; d <= 5; d++) {
@@ -189,7 +190,7 @@ export function createPanels(ctx: Ctx) {
   legend.append(h('span', 'leg leg-wanted', h('i'), 'On order'));
   const map = h('section', 'panel map',
     h('header', 'panel-head',
-      h('div', 'panel-title', h('span', 'kicker', 'Map'), h('h2', null, 'The lake')),
+      h('div', 'panel-title', h('span', 'kicker', 'Map'), mapTitle),
       swept,
       button('icon-btn', [icon('close')], () => ctx.close(), 'Close')),
     h('div', 'map-wrap', canvas), legend);
@@ -208,6 +209,8 @@ export function createPanels(ctx: Ctx) {
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
     const L = game.lakeDef(), C = L.centre;
+    const title = L.id === 'home' ? 'The lake' : L.name;
+    if (mapTitle.textContent !== title) mapTitle.textContent = title;
     const c = size / 2, s = (size / 2 - 6) / L.r;
     const X = (x: number) => c + x * s, Z = (z: number) => c + z * s;
 
