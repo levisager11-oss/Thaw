@@ -196,6 +196,12 @@
 .thaw-ui .mk-star .mk-dist { color: #ffe9a8; }
 .thaw-ui .mk.under { opacity: 0 !important; }
 .thaw-ui .mk-star.edge { opacity: 1; }
+/* the first trip's spot: an ice-blue flag */
+.thaw-ui .mk-guide { filter: drop-shadow(0 0 7px rgba(125, 230, 255, 0.95)); }
+.thaw-ui .mk-guide .mk-flag { background: linear-gradient(180deg, #effcff, #7fdcff); color: #08324a; }
+.thaw-ui .mk-guide .mk-dist { color: #c4f2ff; }
+/* the first trip: only what it needs on screen */
+.thaw-ui.trip .flow, .thaw-ui.trip .speed, .thaw-ui.trip .sky, .thaw-ui.trip .orders { display: none; }
 .thaw-ui .mk-station { top: 25px; }
 .thaw-ui .mk-dot { width: 8px; height: 8px; background: #fff; transform: rotate(45deg); box-shadow: 0 0 0 2px var(--navy); }
 .thaw-ui .mk-find { top: 23px; }
@@ -539,6 +545,10 @@
 .thaw-ui .tag { display: inline-flex; align-items: center; gap: 6px; font: italic 800 20px/1 var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber); border: 2.5px solid var(--amber); padding: 4px 10px 5px; margin-right: 10px; transform: rotate(-7deg); flex: none; }
 .thaw-ui .tag.lock { color: var(--ink-dim); border: 0; transform: none; letter-spacing: 0.02em; text-transform: none; font: 600 12.5px/1.25 var(--font); max-width: 128px; padding: 0; }
 .thaw-ui .tag .ico { width: 16px; height: 16px; }
+/* the lakes */
+.thaw-ui .lake-row .go { min-height: 44px; padding: 0 16px 4px; flex: none; margin-right: 4px; }
+.thaw-ui .lake-row.here .crystal { background: linear-gradient(150deg, #eafffb 0 30%, var(--aur-a) 30% 60%, #3fb6a0 60%); color: var(--navy); }
+.thaw-ui .cat-lake { font: italic 800 15px/1 var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ice); margin: 14px 0 7px; }
 
 /* map */
 .thaw-ui .panel.map { width: min(540px, 100%); }

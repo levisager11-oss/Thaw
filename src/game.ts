@@ -90,11 +90,13 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     sweptShare: () => world.sweptShare(),
     project: (x, y, z) => view.project(x, y, z),
     offlineEarned,
+    mapExtra: () => ({ springs: world.springs, leads: world.leads.map((l) => world.leadNow(l, world.leadT)) }),
     lakeDef: () => world.def,
     lakeOpen: (id: LakeId) => lakeOpen(id),
     travelBlock: (id: LakeId) => travelBlock(id),
     travel: (id: LakeId) => travel(id),
     guidePoint: () => (state.mode === 'play' ? currentGoal(state, false, world)?.at ?? null : null),
+    goal: (touch: boolean) => currentGoal(state, touch, world),
   };
 
   // ---------- the other lakes ----------

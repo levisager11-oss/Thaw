@@ -1,5 +1,6 @@
 // The contracts between the game's parts. Every module (sim, render, ui, audio, net) talks through these.
 import type { Quality, StationKind, UpgradeKind } from './config';
+import type { Goal } from './goals';
 import type { LakeDef, LakeId } from './lakes';
 
 /** What the player wants this frame. Filled by keyboard, mouse, gamepad and the touch controls. */
@@ -205,6 +206,8 @@ export interface GameAPI {
   setRecording(on: boolean): void;
   /** Where things are on the lake, for the compass and the map. */
   mapInfo(): { finds: { x: number; z: number; depth: number; wanted: boolean }[]; stations: Station[] };
+  /** The lake's dangers, for the map: springs of thin ice, and leads where they are now. */
+  mapExtra(): { springs: { x: number; z: number; r: number }[]; leads: { ax: number; az: number; bx: number; bz: number; w: number }[] };
   /** The lake the player is on. */
   lakeDef(): LakeDef;
   /** Whether the player's tools have opened a lake (or they have been there). */
@@ -215,6 +218,8 @@ export interface GameAPI {
   travel(id: LakeId): boolean;
   /** Where the first trip wants the player to go next (a point on the ice), or null. */
   guidePoint(): { x: number; z: number } | null;
+  /** What to do next (goals.ts), worded for touch or keys. */
+  goal(touch: boolean): Goal | null;
   /** Share of the snow swept away, 0 to 1. */
   sweptShare(): number;
   /** Where a point of the world is on screen (CSS pixels), for pop-ups. */

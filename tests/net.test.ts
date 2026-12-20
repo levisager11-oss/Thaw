@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ACHIEVEMENTS, BOARD_COMBO, BOARD_TIME } from '../src/core/achievements';
+import { ACHIEVEMENTS, BOARD_CATALOGUE, BOARD_COMBO, BOARD_TIME, BOARD_TIME_BAY, BOARD_TIME_TARN } from '../src/core/achievements';
 import { createBus } from '../src/core/events';
 import type { GameEvents, NetMsg } from '../src/core/types';
 import { cleanCode, createNet, NetError, randomCode } from '../src/net/net';
@@ -386,8 +386,11 @@ describe('Toki', () => {
     expect(toki.multiplayer).toBe(true);
     expect(toki.max_players).toBe(4);
     expect(toki.folder).toBe('dist');
-    expect(toki.boards.map((b: any) => b.id)).toEqual(['', BOARD_TIME, BOARD_COMBO]);
-    expect(toki.boards.find((b: any) => b.id === BOARD_TIME)).toMatchObject({ score_order: 'low', score_format: 'time' });
+    expect(toki.boards.map((b: any) => b.id)).toEqual(['', BOARD_TIME, BOARD_COMBO, BOARD_TIME_TARN, BOARD_TIME_BAY, BOARD_CATALOGUE]);
+    for (const id of [BOARD_TIME, BOARD_TIME_TARN, BOARD_TIME_BAY]) expect(toki.boards.find((b: any) => b.id === id)).toMatchObject({ score_order: 'low', score_format: 'time' });
+    expect(toki.boards.length).toBeLessThanOrEqual(11);
+    expect(toki.version).toMatch(/^\d+\.\d+/);
+    expect(toki.notes.length).toBeGreaterThan(0);
     // German texts: "ss" instead of the sharp s, and no straight quotes
     const german = [toki.description_de, toki.controls_de, ...toki.boards.map((b: any) => b.name_de ?? ''), ...ACHIEVEMENTS.flatMap((a) => [a.name_de, a.description_de])].join('\n');
     expect(german).not.toMatch(/ß/);

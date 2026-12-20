@@ -2,7 +2,7 @@
 import type { GameAPI } from '../core/types';
 
 export type Panel = 'none' | 'shop' | 'menu' | 'map' | 'card';
-export type MenuView = 'main' | 'settings' | 'journal' | 'coop' | 'howto' | 'reset';
+export type MenuView = 'main' | 'settings' | 'journal' | 'coop' | 'howto' | 'reset' | 'lakes';
 
 export interface Ctx {
   game: GameAPI;
