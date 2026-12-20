@@ -399,8 +399,174 @@ function logpage(g: Geo) {
   g.cyl(0.035, 0.035, 0.015, [0.0, 0, -0.066], 0xb8231c, { rot: [Math.PI / 2, 0, 0], seg: 7 });
 }
 
+
+// ---------- High Tarn: climbing gear and the mail plane ----------
+function axe(g: Geo) {
+  g.frame = FLAT;
+  g.box([0.06, 0.82, 0.045], [0, 0.41, 0], WOOD, { paint: (p, _n, out) => { if (p.y < 0.12) out.setHex(STEEL); } });
+  g.shape([[-0.36, 0.02], [-0.02, 0.05], [0.02, 0.05], [0.16, 0.03], [0.17, -0.03], [0.02, -0.04], [-0.02, -0.04], [-0.32, -0.04], [-0.4, -0.09]], 0.035, [0, 0.82, -0.018], STEEL);
+  g.cone(0.025, 0.08, [0, -0.04, 0], STEEL, { rot: [Math.PI, 0, 0], seg: 5 });
+  g.torus(0.04, 0.008, [0.04, 0.5, 0], RED, { rot: [0, Math.PI / 2, 0], seg: 8, tube: 3 });
+}
+
+function crampons(g: Geo) {
+  g.frame = EUL(0, 0.4, 0);
+  for (const s of [-1, 1]) {
+    const x = s * 0.13;
+    g.box([0.09, 0.018, 0.34], [x, 0.06, 0], STEEL);
+    for (let i = 0; i < 5; i++) for (const e of [-1, 1]) g.cone(0.012, 0.06, [x + e * 0.04, 0.025, -0.13 + i * 0.065], STEEL, { rot: [Math.PI, 0, 0], seg: 4 });
+    g.cone(0.014, 0.07, [x, 0.06, -0.2], STEEL, { rot: [-Math.PI / 2, 0, 0], seg: 4 });
+    g.tube([[x - 0.05, 0.07, -0.08], [x, 0.14, -0.06], [x + 0.05, 0.07, -0.04]], 0.008, RED, { seg: 3, res: 6 });
+    g.tube([[x - 0.05, 0.07, 0.1], [x, 0.13, 0.12], [x + 0.05, 0.07, 0.14]], 0.008, RED, { seg: 3, res: 6 });
+  }
+}
+
+function thermos(g: Geo) {
+  g.frame = EUL(0, 0.6, Math.PI / 2 - 0.1);
+  g.lathe([[0, 0], [0.06, 0], [0.065, 0.02], [0.065, 0.28], [0.05, 0.31], [0, 0.31]], [0, 0, 0], 0x3d6b54, { seg: 10 });
+  g.cyl(0.067, 0.067, 0.08, [0, 0.33, 0], STEEL, { seg: 10 });
+  g.cyl(0.066, 0.066, 0.03, [0, 0.1, 0], STEEL, { seg: 10, open: true });
+  g.box([0.012, 0.04, 0.03], [0.068, 0.16, 0], 0x2b4a3a, { rot: [0, 0, 0.2] });
+}
+
+function rope(g: Geo) {
+  g.frame = EUL(0.15, 0.3, 0);
+  for (let i = 0; i < 6; i++) g.torus(0.32 - i * 0.018, 0.028, [0, 0.03 + i * 0.012, 0], i % 2 ? 0xc99a3c : 0xb3832e, { rot: [Math.PI / 2, 0, i * 0.4], seg: 18, tube: 5 });
+  g.tube([[0.3, 0.06, 0], [0.42, 0.04, 0.12], [0.5, 0.02, 0.05]], 0.026, 0xb3832e, { seg: 5, res: 8 });
+  g.torus(0.06, 0.012, [0.52, 0.02, 0.02], STEEL, { rot: [Math.PI / 2, 0, 0], seg: 8, tube: 3, scale: [1, 1.6, 1] });
+}
+
+function rucksack(g: Geo) {
+  g.frame = EUL(-Math.PI / 2 + 0.2, 0.4, 0);
+  g.box([0.46, 0.62, 0.26], [0, 0.31, 0], 0x7a5a2e, { scale: [1, 1, 1] });
+  g.sphere(0.24, [0, 0.62, 0], 0x6c4f27, { seg: 10, scale: [1, 0.4, 0.55] });
+  g.box([0.3, 0.2, 0.08], [0, 0.22, 0.17], 0x5f4422);
+  for (const s of [-1, 1]) g.tube([[s * 0.15, 0.6, -0.14], [s * 0.18, 0.35, -0.22], [s * 0.15, 0.06, -0.14]], 0.022, 0x3a2a18, { seg: 4, res: 8 });
+  g.cyl(0.07, 0.07, 0.5, [0, 0.72, 0.05], 0x9c3329, { rot: [0, 0, Math.PI / 2], seg: 8 });
+  g.box([0.05, 0.05, 0.05], [0, 0.4, 0.21], BRASS);
+}
+
+function skis(g: Geo) {
+  g.frame = FLAT;
+  for (const s of [-1, 1]) {
+    g.box([1.7, 0.03, 0.08], [0, 0.015, s * 0.07], WOOD_L);
+    g.tube([[0.85, 0.015, s * 0.07], [0.95, 0.05, s * 0.07], [1.0, 0.12, s * 0.07]], 0.03, WOOD_L, { seg: 4, res: 6, scale: [1, 0.5, 1.4] });
+    g.box([0.18, 0.05, 0.1], [-0.05, 0.05, s * 0.07], 0x2a2420);
+  }
+  for (const s of [-1, 1]) {
+    g.rod([-0.6, 0.02, s * 0.28], [0.6, 0.02, s * 0.25], 0.012, 0x4a4f55, { seg: 4 });
+    g.torus(0.05, 0.007, [-0.48, 0.02, s * 0.28], 0x2a2420, { rot: [0, Math.PI / 2, 0], seg: 8, tube: 3 });
+  }
+}
+
+function propeller(g: Geo) {
+  g.frame = FLAT;
+  g.cyl(0.12, 0.14, 0.2, [0, 0, 0], STEEL, { rot: [Math.PI / 2, 0, 0], seg: 10 });
+  for (const s of [-1, 1]) g.blob([[0.1, -0.06], [0.5, -0.09], [0.95, -0.07], [1.08, 0], [0.95, 0.06], [0.5, 0.08], [0.1, 0.06]], 0.035, [0, 0, 0], WOOD, { rot: [0, 0, s > 0 ? 0 : Math.PI], bevel: 0.01, res: 16 });
+  for (const s of [-1, 1]) g.box([0.1, 0.13, 0.04], [s * 1.0, 0, 0.0], 0xd9c56a, { rot: [0, 0, 0] });
+}
+
+function mailbag(g: Geo) {
+  g.frame = EUL(Math.PI / 2 - 0.2, 0, 0.5);
+  g.lathe([[0, 0], [0.22, 0.02], [0.3, 0.2], [0.3, 0.55], [0.2, 0.75], [0.08, 0.82], [0.05, 0.9], [0, 0.9]], [0, 0, 0], 0x7c6b4a, { seg: 10, scale: [1, 1, 0.75] });
+  g.torus(0.07, 0.014, [0, 0.82, 0], 0x3a2a18, { rot: [Math.PI / 2, 0, 0], seg: 8, tube: 3 });
+  g.box([0.2, 0.14, 0.01], [0, 0.42, 0.23], CREAM);
+  g.box([0.06, 0.05, 0.012], [0.05, 0.45, 0.236], RED);
+  for (let i = 0; i < 3; i++) g.box([0.03, 0.12, 0.01], [-0.06 + i * 0.03, 0.35, 0.235], 0x2a4a7a);
+}
+
+function altimeter(g: Geo) {
+  g.frame = EUL(-Math.PI / 2 + 0.15, 0, 0.4);
+  g.cyl(0.16, 0.16, 0.08, [0, 0, 0], BRASS, { rot: [Math.PI / 2, 0, 0], seg: 16 });
+  g.cyl(0.135, 0.135, 0.01, [0, 0, 0.043], 0x16181b, { rot: [Math.PI / 2, 0, 0], seg: 16 });
+  for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; g.box([0.008, 0.025, 0.004], [Math.cos(a) * 0.11, Math.sin(a) * 0.11, 0.05], CREAM, { rot: [0, 0, a + Math.PI / 2] }); }
+  g.box([0.1, 0.012, 0.004], [0.03, 0.02, 0.052], CREAM, { rot: [0, 0, 0.6] });
+  g.box([0.07, 0.016, 0.004], [-0.02, 0.025, 0.053], MARIGOLD, { rot: [0, 0, 2.1] });
+  g.torus(0.16, 0.014, [0, 0, 0.04], BRASS, { seg: 16, tube: 4 });
+  g.cyl(0.02, 0.02, 0.05, [0.16, -0.08, 0], BRASS, { rot: [0, 0, 1.1], seg: 6 });
+}
+
+// ---------- Whalebone Bay: bones and the whalers' wrecks ----------
+const BONE = 0xe8dfc8, BONE_D = 0xcbbf9e;
+
+function netfloat(g: Geo) {
+  g.sphere(0.2, [0, 0.2, 0], 0x3f8f86, { seg: 12 });
+  for (let i = 0; i < 4; i++) g.torus(0.2, 0.01, [0, 0.2, 0], 0x8a7a55, { rot: [Math.PI / 2, i * 0.78, 0], seg: 14, tube: 3 });
+  g.cyl(0.03, 0.03, 0.04, [0, 0.41, 0], 0x2d6b63, { seg: 6 });
+}
+
+function vertebra(g: Geo) {
+  g.frame = EUL(0.2, 0.3, 0);
+  g.cyl(0.2, 0.2, 0.16, [0, 0.08, 0], BONE, { seg: 12 });
+  for (const s of [-1, 1]) g.blob([[0, -0.05], [0.25, -0.04], [0.42, 0.02], [0.4, 0.07], [0.2, 0.06], [0, 0.06]], 0.06, [s * 0.15, 0.08, 0], BONE_D, { rot: [Math.PI / 2, s > 0 ? 0 : Math.PI, 0], bevel: 0.02, res: 12 });
+  g.blob([[-0.06, 0], [0.06, 0], [0.05, 0.3], [0, 0.34], [-0.05, 0.3]], 0.06, [0, 0.1, -0.2], BONE_D, { rot: [Math.PI / 2, 0, 0], bevel: 0.02, res: 12 });
+  g.torus(0.06, 0.03, [0, 0.17, -0.12], BONE, { rot: [Math.PI / 2, 0, 0], seg: 8, tube: 4 });
+}
+
+function rib(g: Geo) {
+  g.frame = EUL(0, 0.2, 0);
+  g.tube([[-1.2, 0.05, 0], [-0.6, 0.06, 0.35], [0.1, 0.07, 0.46], [0.8, 0.06, 0.3], [1.25, 0.05, -0.05]], 0.07, BONE, { seg: 6, res: 18 });
+  g.sphere(0.11, [-1.22, 0.05, 0], BONE_D, { seg: 7 });
+}
+
+function barrel(g: Geo) {
+  g.frame = EUL(0, 0.4, Math.PI / 2);
+  g.lathe([[0, 0], [0.26, 0], [0.31, 0.15], [0.33, 0.35], [0.31, 0.55], [0.26, 0.7], [0, 0.7]], [0, 0, 0], WOOD, { seg: 14, paint: (p, _n, out) => { if (Math.sin(Math.atan2(p.z, p.x) * 9) > 0.8) out.setHex(WOOD_D); } });
+  for (const y of [0.06, 0.22, 0.48, 0.64]) g.torus(y === 0.06 || y === 0.64 ? 0.28 : 0.325, 0.012, [0, y, 0], IRON, { rot: [Math.PI / 2, 0, 0], seg: 14, tube: 4 });
+}
+
+function porthole(g: Geo) {
+  g.frame = EUL(-Math.PI / 2 + 0.1, 0, 0.3);
+  g.torus(0.2, 0.05, [0, 0, 0], BRASS, { seg: 16, tube: 6 });
+  g.cyl(0.18, 0.18, 0.02, [0, 0, 0], 0x5f8f9c, { rot: [Math.PI / 2, 0, 0], seg: 16 });
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; g.cyl(0.02, 0.02, 0.04, [Math.cos(a) * 0.2, Math.sin(a) * 0.2, 0.04], BRASS, { rot: [Math.PI / 2, 0, 0], seg: 6 }); }
+  g.box([0.08, 0.06, 0.05], [0.26, 0, 0], BRASS);
+}
+
+function harpoon(g: Geo) {
+  g.frame = FLAT;
+  g.cyl(0.03, 0.035, 1.6, [0, 0.4, 0], WOOD_D, { seg: 6 });
+  g.cyl(0.04, 0.04, 0.6, [0, 1.45, 0], IRON, { seg: 6 });
+  g.shape([[0, 0], [0.11, -0.04], [0.03, 0.06], [0.02, 0.24], [0, 0.32], [-0.02, 0.24], [-0.03, 0.06], [-0.11, -0.04]], 0.03, [0, 1.75, -0.015], IRON);
+  g.tube([[0, -0.38, 0], [0.12, -0.5, 0.05], [0.2, -0.62, 0]], 0.015, CREAM, { seg: 4, res: 8 });
+}
+
+function helm(g: Geo) {
+  g.frame = EUL(-Math.PI / 2 + 0.15, 0, 0.2);
+  g.torus(0.45, 0.04, [0, 0, 0], WOOD, { seg: 22, tube: 6 });
+  g.cyl(0.1, 0.1, 0.12, [0, 0, 0], WOOD_D, { rot: [Math.PI / 2, 0, 0], seg: 10 });
+  g.cyl(0.04, 0.04, 0.16, [0, 0, 0], BRASS, { rot: [Math.PI / 2, 0, 0], seg: 8 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    g.rod([Math.cos(a) * 0.08, Math.sin(a) * 0.08, 0], [Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0], 0.022, WOOD, { seg: 5 });
+    g.sphere(0.035, [Math.cos(a) * 0.64, Math.sin(a) * 0.64, 0], WOOD_L, { seg: 6, scale: [1, 1, 1] });
+  }
+}
+
+function skull(g: Geo) {
+  g.frame = EUL(0, 0.3, 0);
+  // seen from above: a long, arched snout and two wide wings of bone at the back
+  g.blob([[-1.7, 0], [-1.2, 0.28], [-0.2, 0.42], [0.5, 0.75], [0.95, 0.9], [1.05, 0.5], [0.95, 0], [1.05, -0.5], [0.95, -0.9], [0.5, -0.75], [-0.2, -0.42], [-1.2, -0.28]], 0.3, [0, 0.15, 0], BONE, { rot: [Math.PI / 2, 0, 0], bevel: 0.1, res: 30 });
+  for (const s of [-1, 1]) g.sphere(0.16, [0.55, 0.2, s * 0.5], 0x5f5747, { seg: 8, scale: [1, 0.5, 1] });
+  g.tube([[-1.6, 0.18, 0], [-0.4, 0.32, 0], [0.5, 0.36, 0]], 0.06, BONE_D, { seg: 5, res: 10 });
+}
+
+function scrimshaw(g: Geo) {
+  g.frame = EUL(0, 0.6, Math.PI / 2 - 0.2);
+  g.lathe([[0, 0], [0.09, 0.02], [0.11, 0.15], [0.095, 0.32], [0.06, 0.45], [0.02, 0.52], [0, 0.53]], [0, 0, 0], 0xf2ead4, { seg: 12, paint: (p, _n, out) => { if (Math.sin(p.y * 60) > 0.75 && p.x > 0) out.setHex(0x2b3540); } });
+}
+
+function tusk(g: Geo) {
+  g.frame = FLAT;
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= 10; i++) pts.push([0.08 * (1 - i / 10) + 0.006, i * 0.24]);
+  g.lathe(pts, [0, 0, 0], 0xf1e8d0, { seg: 10, paint: (p, _n, out) => { if (Math.sin(Math.atan2(p.z, p.x) * 1 + p.y * 9) > 0.55) out.setHex(0xd8c9a3); } });
+}
+
 const BUILDERS: Record<string, (g: Geo) => void> = {
   fish, boot, bottle, lantern, bike, oldsled, anchor, milkcan, chest, boat, piano, statue, car, bell, cannon, figurehead, compass, seedcrate, logpage,
+  axe, crampons, thermos, rope, rucksack, skis, propeller, mailbag, altimeter,
+  netfloat, vertebra, rib, barrel, porthole, harpoon, helm, skull, scrimshaw, tusk,
 };
 
 const cache = new Map<string, THREE.BufferGeometry>();

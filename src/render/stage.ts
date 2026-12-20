@@ -6,8 +6,9 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { GRID, SNOW_N, WORLD, type Quality } from '../core/config';
+import type { LakeId } from '../core/lakes';
 import { CUT_SOLID, type World } from '../core/world';
-import { createIceMaterial, createIceMesh, makeIceUniforms, MAX_LAMPS, MAX_SHADOWS, type IceQuality, type IceUniforms } from './ice';
+import { createIceMaterial, createIceMesh, makeIceUniforms, MAX_LAMPS, MAX_SHADOWS, MAX_SPRINGS, type IceQuality, type IceUniforms } from './ice';
 import { applyDaylight, computeDaylight, createSkyDome, makeDaylight, makeSkyUniforms, type Daylight, type SkyUniforms } from './sky';
 import { makeBubbles, makeCracks, makeFloes, makeNoise } from './textures';
 import { Trails, TRAIL_SIZE } from './trails';
@@ -18,6 +19,13 @@ const TIERS: Record<Quality, Tier> = {
   low: { pixelRatio: 1, maxPixels: 1280 * 720, crackSteps: 2, bubbleSteps: 2, auroraSteps: 4, reflection: false, caustics: false, bloom: false, msaa: 0, reflScale: 0, underScale: 0.5, trail: 512, cracks: 512 },
   medium: { pixelRatio: 1.5, maxPixels: 1920 * 1080, crackSteps: 4, bubbleSteps: 3, auroraSteps: 6, reflection: true, caustics: true, bloom: true, msaa: 2, reflScale: 0.4, underScale: 0.5, trail: 1024, cracks: 1024 },
   high: { pixelRatio: 2, maxPixels: 2560 * 1440, crackSteps: 6, bubbleSteps: 5, auroraSteps: 10, reflection: true, caustics: true, bloom: true, msaa: 4, reflScale: 0.5, underScale: 0.75, trail: 2048, cracks: 1024 },
+};
+
+/** How each lake's ice looks: a tint, how clear it is (added to its depth), salt, and the haze over it. */
+const LOOKS: Record<LakeId, { tint: [number, number, number]; clear: number; salt: number; fog: number }> = {
+  home: { tint: [1, 1, 1], clear: 0, salt: 0, fog: 0.00045 },
+  tarn: { tint: [0.5, 1.05, 1.7], clear: 0.2, salt: 0, fog: 0.00033 },   // clear blue mountain ice, clear air
+  bay: { tint: [1.12, 1.1, 1.03], clear: -0.3, salt: 1, fog: 0.0006 },   // milky sea ice, sea smoke
 };
 
 const GRADE_SHADER = {
@@ -137,7 +145,7 @@ export class Stage {
 
     this.sun.layers.enableAll(); this.hemi.layers.enableAll();
     this.scene.add(this.sun, this.sun.target, this.hemi);
-    this.scene.fog = new THREE.FogExp2(0x8899aa, 0.00045);
+    this.scene.fog = new THREE.FogExp2(0x8899aa, LOOKS[world.kind].fog);
 
     this.underRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true });
     this.ice.uUnder.value = this.underRT.texture;
@@ -164,6 +172,17 @@ export class Stage {
       d[v * DN + u] = Math.round(world.depth01(x, z) * 255);
     }
     this.depthTex.needsUpdate = true;
+    const look = LOOKS[world.kind];
+    this.ice.uLook.value.set(look.tint[0], look.tint[1], look.tint[2], look.clear);
+    this.under.uLook.value.copy(this.ice.uLook.value);
+    this.ice.uSalt.value = look.salt;
+    this.ice.uFogDensity.value = look.fog;
+    if (this.scene.fog) (this.scene.fog as THREE.FogExp2).density = look.fog;
+    for (let k = 0; k < MAX_SPRINGS; k++) {
+      const sp = world.springs[k];
+      this.ice.uSprings.value[k].set(sp?.x ?? 0, sp?.z ?? 0, sp?.r ?? 0, 0);
+    }
+    this.ice.uLeadW.value.set(0, 0, 0, 0);
   }
 
   private buildPost(): void {

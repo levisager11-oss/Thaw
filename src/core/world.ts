@@ -297,7 +297,7 @@ export class World {
   private makeSnow(): void {
     const s = WORLD / SNOW_N, D = this.def, R = D.r, shore = D.shore;
     const shift = (D.bare - 1) * 0.075;   // a windier lake keeps more of its ice bare
-    const ctrR = Math.max(16, D.centre.length / 2);
+    const ctrR = D.centre.model === 'ship' ? Math.max(16, D.centre.length / 2) : Math.max(D.centre.length, D.centre.beam) / 2 + 13;
     const st = this.def.id === 'home' ? starterSpot() : null;
     let sum = 0;
     for (let v = 0; v < SNOW_N; v++) for (let u = 0; u < SNOW_N; u++) {
@@ -314,7 +314,7 @@ export class World {
       const yard = Math.hypot(x - shore.x, z - (shore.z - 22));
       if (yard < 26) d = Math.min(d, Math.round(255 * Math.max(0, (yard - 16) / 10)));
       const ship = Math.hypot(x, z);
-      if (ship < ctrR) d = Math.min(d, Math.round(255 * Math.max(0.15, (ship - ctrR * 0.27) / (ctrR * 0.73))));
+      if (ship < ctrR) d = Math.min(d, Math.round(255 * Math.max(D.centre.model === 'ship' ? 0.15 : 0.04, (ship - ctrR * 0.27) / (ctrR * 0.73))));
       // warm springs keep the snow off the thin ice over them
       for (const sp of this.springs) {
         const ds = Math.hypot(x - sp.x, z - sp.z);

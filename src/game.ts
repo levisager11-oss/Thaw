@@ -364,7 +364,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
 
   // ---------- the loop ----------
   const ui = createUI(api, uiRoot);
-  let last = performance.now(), introT = 0, frames = 0;
+  let last = performance.now(), introT = 0, frames = 0, guideT = 0;
   window.addEventListener('resize', () => view.resize());
   let manual = false;   // promo scripts and tests drive the frames themselves
   function frame(now: number): void {
@@ -394,6 +394,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
       speed: state.body.speed, slip: state.body.slip, airborne: state.body.airborne, cutting: state.body.cutting, tool: state.player.tool,
       night: day.night, zone: state.zone, paused: frozen || state.mode === 'intro', spring: state.mode === 'spring' || view.look.spring > 0.5,
     });
+    if ((guideT -= realDt) <= 0) { guideT = 0.2; view.guide = api.guidePoint(); }
     ui.frame(dt);
     recorder.frame(state.recording);
     if ((saveT += realDt) > 15 && state.mode !== 'intro') save();

@@ -1,7 +1,9 @@
 // The land around the lake: shore, mountains, forest and the buyer's cabin. Each part can turn from
 // winter to spring with setSpring(0..1): the colours blend in the shader from `color` to `colorB`.
+// The land is built for one lake at a time (setEnvLake): the great lake in its forest, High Tarn
+// between steep slopes, Whalebone Bay on a low coast with the frozen sea to the north.
 import * as THREE from 'three';
-import { LAKE_R, SHORE } from '../../core/config';
+import { LAKES, type LakeDef, type LakeId } from '../../core/lakes';
 import { fbm2, hash2 } from '../../core/rng';
 import { Geo, blendMaterial, rng, stdMat, type V3 } from './geo';
 import { iceBlockMaterial } from './finds';
@@ -17,6 +19,13 @@ const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.
 const mixc = (out: THREE.Color, a: THREE.Color, b: THREE.Color, t: number) => out.copy(a).lerp(b, Math.min(1, Math.max(0, t)));
 const C = (h: number) => new THREE.Color(h);
 
+// the lake the land is built around
+let LAKE_R = LAKES.home.r, SHORE = LAKES.home.shore, KIND: LakeId = 'home';
+/** Build the land for this lake from now on. */
+export function setEnvLake(def: LakeDef): void { LAKE_R = def.r; SHORE = def.shore; KIND = def.id; }
+/** Bay: 1 on the land to the south, 0 over the frozen sea to the north. */
+const landOf = (x: number, z: number) => sstep(-0.25 * LAKE_R, 0.25 * LAKE_R, z + Math.sin(x * 0.006) * 60);
+
 /** How far behind the buyer's spot (SHORE, the end of the pier on the ice) the cabin stands. */
 const CABIN_BACK = 21;
 /** Where to put the cabin: on the bank, facing the lake, so that its pier ends at SHORE. */
@@ -30,9 +39,23 @@ export function terrainHeight(x: number, z: number, seed: number): number {
   let h = -0.6 + 2.0 * sstep(-3, 9, d);
   if (d > 0) {
     const rise = Math.max(0, d - 6);
-    h += rise * 0.03 + Math.pow(rise / 800, 1.7) * 95;
-    h += (fbm2(x * 0.0035 + 3, z * 0.0035 - 8, seed + 21, 4) - 0.42) * Math.min(95, rise * 0.14);
-    h += (fbm2(x * 0.028, z * 0.028, seed + 5, 3) - 0.5) * 2.4 * sstep(2, 40, d);
+    if (KIND === 'tarn') {
+      // steep slopes straight up from the shore, scree and crags
+      h += rise * 0.15 + Math.pow(rise / 450, 1.35) * 170;
+      h += (fbm2(x * 0.006 + 3, z * 0.006 - 8, seed + 21, 4) - 0.42) * Math.min(150, rise * 0.4);
+      h += (fbm2(x * 0.04, z * 0.04, seed + 5, 3) - 0.5) * 4 * sstep(2, 30, d);
+    } else if (KIND === 'bay') {
+      // a low, bare coast to the south; to the north the sea, frozen flat to the horizon
+      let land = rise * 0.02 + Math.pow(rise / 900, 1.6) * 45;
+      land += (fbm2(x * 0.005 + 3, z * 0.005 - 8, seed + 21, 4) - 0.42) * Math.min(40, rise * 0.1);
+      land += (fbm2(x * 0.03, z * 0.03, seed + 5, 3) - 0.5) * 2 * sstep(2, 40, d);
+      const k = landOf(x, z);
+      h = h * k + 0.04 * (1 - k) + land * k;
+    } else {
+      h += rise * 0.03 + Math.pow(rise / 800, 1.7) * 95;
+      h += (fbm2(x * 0.0035 + 3, z * 0.0035 - 8, seed + 21, 4) - 0.42) * Math.min(95, rise * 0.14);
+      h += (fbm2(x * 0.028, z * 0.028, seed + 5, 3) - 0.5) * 2.4 * sstep(2, 40, d);
+    }
   }
   // level ground behind the cabin
   const dc = Math.hypot(x - SHORE.x, z - (SHORE.z + CABIN_BACK));
@@ -42,27 +65,43 @@ export function terrainHeight(x: number, z: number, seed: number): number {
 
 export function createShoreTerrain(seed: number): EnvPart {
   const A = 192;
-  const radii = [LAKE_R - 3, LAKE_R - 1, LAKE_R + 1, 423, 426, 430, 436, 444, 455, 470, 490, 515, 545, 580, 625, 680, 750, 840, 950, 1080, 1220, 1400];
+  const radii = [-3, -1, 1, 3, 6, 10, 16, 24, 35, 50, 70, 95, 125, 160, 205, 260, 330, 420, 530, 660, 800, 980].map((d) => LAKE_R + d);
+  if (KIND === 'bay') radii.push(LAKE_R + 1300, LAKE_R + 1800, LAKE_R + 2600);
   const n = radii.length * A;
   const pos = new Float32Array(n * 3), ca = new Float32Array(n * 3), cb = new Float32Array(n * 3);
   const snow = C(0xf3f7fb), snowShade = C(0xc4d8e8), farWood = C(0x6f8580), bank = C(0x9a917c);
   const g1 = C(0x6fa544), g2 = C(0x8dbb52), g3 = C(0x4d8038), wood = C(0x2f5a34);
+  const scree = C(0x8a8f96), screeD = C(0x5f656e), tundra = C(0x8b8a5a), tundraD = C(0x6d6f48);
+  const pack = C(0xe4eef5), packD = C(0xb9cbd8), sea = C(0x1d3a4c), seaD = C(0x12293a);
   const flowers = [C(0xf2c84b), C(0xf29a1f), C(0xffffff), C(0xe58fb8), C(0xb58be0)];
-  const c = new THREE.Color(), c2 = new THREE.Color();
+  const c = new THREE.Color(), c2 = new THREE.Color(), cbase = new THREE.Color();
   for (let i = 0; i < radii.length; i++) for (let j = 0; j < A; j++) {
     const a = (j / A) * Math.PI * 2, r = radii[i], x = Math.cos(a) * r, z = Math.sin(a) * r, k = i * A + j;
     const h = terrainHeight(x, z, seed), d = r - LAKE_R;
     pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
     const hollow = fbm2(x * 0.02 + 9, z * 0.02 + 4, seed + 2, 3);
-    const trees = sstep(0.5, 0.62, fbm2(x * 0.004 - 3, z * 0.004 + 6, seed + 31, 3)) * sstep(640, 820, r);
+    const trees = KIND === 'home' ? sstep(0.5, 0.62, fbm2(x * 0.004 - 3, z * 0.004 + 6, seed + 31, 3)) * sstep(LAKE_R + 220, LAKE_R + 400, r) : 0;
     mixc(c, snow, snowShade, (hollow - 0.35) * 1.6);
     c.lerp(farWood, trees * 0.75);
-    ca[k * 3] = c.r; ca[k * 3 + 1] = c.g; ca[k * 3 + 2] = c.b;
+    // the mountain lake: crags and scree wherever the slope is too steep for snow to stay
+    const slope = KIND === 'tarn' ? (terrainHeight(x * (1 + 6 / r), z * (1 + 6 / r), seed) - h) / 6 : 0;
+    const crag = KIND === 'tarn' ? sstep(0.3, 0.6, slope + (hollow - 0.5) * 0.6) * sstep(4, 20, d) : 0;
+    if (KIND === 'tarn') c.lerp(mixc(c2, scree, screeD, hollow * 1.4 - 0.2), crag * 0.88);
     mixc(c2, g1, g2, fbm2(x * 0.012, z * 0.012, seed + 7, 3) * 1.6 - 0.3);
     c2.lerp(g3, sstep(60, 420, d) * 0.6);
     c2.lerp(wood, trees * 0.85);
+    if (KIND === 'tarn') c2.lerp(mixc(cbase, scree, screeD, hollow), Math.max(crag, sstep(60, 260, h)) * 0.9);
+    if (KIND === 'bay') c2.lerp(mixc(c, tundra, tundraD, hollow), 0.75);
     if (d < 3) c2.lerp(bank, 1 - sstep(-1, 3, d));
     else if (d < 90 && hash2(i * 31 + 5, j * 17 + 3, seed) < 0.3) c2.lerp(flowers[Math.floor(hash2(i, j, seed + 99) * flowers.length)], 0.38);
+    if (KIND === 'bay') {
+      // the frozen sea: pack ice with darker pressure ridges in winter, open water in spring
+      const sea01 = 1 - landOf(x, z);
+      const ridge = 1 - sstep(0, 0.035, Math.abs(fbm2(x * 0.01 + 4, z * 0.01, seed + 70, 3) - 0.5));
+      c.lerp(mixc(c2, pack, packD, ridge + (hollow - 0.4)), sea01);
+      c2.lerp(mixc(cbase, sea, seaD, hollow), sea01);
+    }
+    ca[k * 3] = c.r; ca[k * 3 + 1] = c.g; ca[k * 3 + 2] = c.b;
     cb[k * 3] = c2.r; cb[k * 3 + 1] = c2.g; cb[k * 3 + 2] = c2.b;
   }
   const idx: number[] = [];
@@ -101,6 +140,8 @@ export function createMountains(seed: number): EnvPart {
       const dr = (r - p.r) / 420;
       h += p.h * Math.exp(-(da * da) / (p.w * p.w)) * Math.exp(-dr * dr);
     }
+    // the bay: no hills to the north, where the frozen sea goes on to the horizon
+    if (KIND === 'bay') h *= 0.1 + 0.9 * sstep(-0.3, 0.3, Math.sin(a));
     return h * e;
   };
   const P: THREE.Vector3[] = [];
@@ -206,20 +247,22 @@ export function createForest(seed: number): EnvPart {
   const group = new THREE.Group();
   group.name = 'forest';
   const rand = rng(seed * 13 + 1);
-  const nearCabin = (x: number, z: number, d: number) => Math.hypot(x - SHORE.x, z - (SHORE.z + CABIN_BACK)) < d || (Math.abs(x - SHORE.x) < 9 && z > 380 && z < SHORE.z + 50);
+  const nearCabin = (x: number, z: number, d: number) => Math.hypot(x - SHORE.x, z - (SHORE.z + CABIN_BACK)) < d || (Math.abs(x - SHORE.x) < 9 && z > SHORE.z - 34 && z < SHORE.z + 50);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
 
   // pines
-  const PINES = 1400;
+  // the bay's coast is bare; on the mountain lake the pines stop where the slopes get steep
+  const PINES = KIND === 'bay' ? 0 : KIND === 'tarn' ? 260 : 1400;
   const pineMat = stdMat({ roughness: 0.9 });
   const uPine = blendMaterial(pineMat, 'env-pine');
-  const pines = new THREE.InstancedMesh(pineGeometry(), pineMat, PINES);
+  const pines = new THREE.InstancedMesh(pineGeometry(), pineMat, Math.max(1, PINES));
   pines.name = 'pines';
   let n = 0;
   for (let tries = 0; n < PINES && tries < 60000; tries++) {
-    const a = rand() * Math.PI * 2, r = 428 + Math.pow(rand(), 1.5) * 332;
+    const a = rand() * Math.PI * 2, r = LAKE_R + 8 + Math.pow(rand(), 1.5) * (KIND === 'tarn' ? 260 : 332);
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (nearCabin(x, z, 40)) continue;
+    if (KIND === 'tarn' && terrainHeight(x, z, seed) > 18 + rand() * 30) continue;
     const clump = fbm2(x * 0.011 + 5, z * 0.011 - 2, seed + 61, 3);
     if (clump < 0.36 + rand() * 0.22) continue;
     const h = (8 + rand() * 9) * (0.8 + clump * 0.5);
@@ -238,7 +281,7 @@ export function createForest(seed: number): EnvPart {
   group.add(pines);
 
   // the orchard: bare twigs in winter, blossom in spring
-  const FRUIT = 160;
+  const FRUIT = KIND === 'home' ? 160 : 0;   // the Marigold's orchard grows round the great lake only
   const ft = fruitTreeGeometry();
   const woodMat = stdMat({ roughness: 0.95 });
   const uWood = blendMaterial(woodMat, 'env-fruit');
@@ -251,14 +294,14 @@ export function createForest(seed: number): EnvPart {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= uBloom;');
   };
   bloomMat.customProgramCacheKey = () => 'env-bloom';
-  const trunks = new THREE.InstancedMesh(ft.wood, woodMat, FRUIT);
-  const blooms = new THREE.InstancedMesh(ft.bloom, bloomMat, FRUIT);
+  const trunks = new THREE.InstancedMesh(ft.wood, woodMat, Math.max(1, FRUIT));
+  const blooms = new THREE.InstancedMesh(ft.bloom, bloomMat, Math.max(1, FRUIT));
   trunks.name = 'fruit-trees'; blooms.name = 'blossom';
   let f = 0;
   for (let tries = 0; f < FRUIT && tries < 20000; tries++) {
     // most of the orchard stands in view of the cabin, the rest rings the lake
     const a = tries < 6000 && rand() < 0.5 ? Math.PI / 2 + (rand() - 0.5) * 1.5 : rand() * Math.PI * 2;
-    const r = 426 + rand() * 44;
+    const r = LAKE_R + 6 + rand() * 44;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (nearCabin(x, z, 17)) continue;
     const sc = 1.0 + rand() * 0.7, y = terrainHeight(x, z, seed) - 0.1;
@@ -285,6 +328,42 @@ export function createForest(seed: number): EnvPart {
       blooms.visible = uBloom.value > 0.001;
     },
   };
+}
+
+/**
+ * Whalebone Bay: where the lake meets the frozen sea, the floes have piled up into a ridge of broken ice.
+ * It is what keeps the skater on the bay.
+ */
+export function createPressureRidge(seed: number): EnvPart {
+  const rand = rng(seed * 5 + 11);
+  const N = 520;
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  geo.deleteAttribute('uv');
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.getAttribute('position').count * 3).fill(1), 3));
+  const mat = stdMat({ roughness: 0.35, color: 0xffffff });
+  const u = blendMaterial(mat, 'env-ridge');
+  const mesh = new THREE.InstancedMesh(geo, mat, N);
+  mesh.name = 'pressure-ridge';
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+  let n = 0;
+  for (let tries = 0; n < N && tries < 6000; tries++) {
+    const a = rand() * Math.PI * 2, r = LAKE_R + 1.5 + rand() * 9;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (landOf(x, z) > 0.55) continue;
+    const big = 0.8 + Math.pow(rand(), 2) * 3.2;
+    e.set((rand() - 0.5) * 1.4, rand() * Math.PI, (rand() - 0.5) * 1.4); q.setFromEuler(e);
+    sc.set(big * (1 + rand()), big * (0.3 + rand() * 0.4), big * (0.8 + rand() * 0.8));
+    mesh.setMatrixAt(n, m4.compose(p.set(x, big * 0.15, z), q, sc));
+    const l = 0.75 + rand() * 0.25;
+    mesh.setColorAt(n, col.setRGB(l * 0.86, l * 0.95, l));
+    n++;
+  }
+  mesh.count = n;
+  mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.frustumCulled = false;
+  // in spring the ridge melts away into the sea
+  return { object: mesh, setSpring(t) { u.value = t; mesh.visible = t < 0.98; mesh.scale.y = 1 - t * 0.9; } };
 }
 
 export function createCabin(): EnvPart & { lightPos: THREE.Vector3 } {
