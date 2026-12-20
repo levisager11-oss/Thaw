@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CELL, FINDS, GRID, LOG_PAGE_ZONES, SHIP, SNOW_N } from '../src/core/config';
-import { CUT_OPEN, CUT_SOLID, CUT_WATER, CUT_YOUNG, World } from '../src/core/world';
+import { LAKE_IDS, LAKES, findsOf } from '../src/core/lakes';
+import { CUT_OPEN, CUT_SOLID, CUT_WATER, CUT_YOUNG, World, starterSpot } from '../src/core/world';
 
 describe('world', () => {
   const w = new World(12345);
@@ -15,11 +16,12 @@ describe('world', () => {
   });
 
   it('puts every find in its zone, in its own cell, on the lake', () => {
-    const wanted = FINDS.reduce((n, f) => n + f.count, 0);
+    const wanted = findsOf('home').reduce((n, f) => n + f.count, 0) + 6;
     expect(w.objects.length).toBeGreaterThan(wanted * 0.97);
     const cells = new Set<number>();
     for (const o of w.objects) {
       const def = FINDS.find((f) => f.id === o.type)!;
+      expect(def.lake ?? 'home').toBe('home');
       const zone = o.type === 'logpage' ? LOG_PAGE_ZONES[o.page!] : def.depth;
       expect(o.depth).toBe(zone);
       // it was placed by its zone at the drawn point, then moved to its cell: allow the neighbouring zone at a border
@@ -32,6 +34,60 @@ describe('world', () => {
       expect(w.lockInCell(cell)).toBe(-1);
     }
     expect(w.objects.filter((o) => o.type === 'logpage').map((o) => o.page).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('lays the first trip\'s three finds under snow, a short skate from the start, after all the others', () => {
+    expect(w.starter.length).toBe(3);
+    const at = starterSpot(), sp = LAKES.home.spawn;
+    for (const id of w.starter) {
+      const o = w.objects[id];
+      expect(id).toBeGreaterThan(w.objects.length - 4);
+      expect(o.depth).toBe(1);
+      expect(Math.hypot(o.x - at.x, o.z - at.z)).toBeLessThan(14);
+      expect(Math.hypot(o.x - sp.x, o.z - sp.z)).toBeLessThan(60);
+      expect(w.snowAt(o.x, o.z)).toBeGreaterThan(200);
+    }
+    expect(new World(5, 'tarn').starter).toEqual([]);
+  });
+
+  it('makes each kind of lake with its own finds, depths and middle', () => {
+    for (const id of LAKE_IDS) {
+      const L = LAKES[id], lw = new World(321, id);
+      expect(lw.kind).toBe(id);
+      expect(lw.hull.length).toBe(L.centre.locks);
+      const kinds = new Set(findsOf(id).map((f) => f.id));
+      const wanted = findsOf(id).reduce((n, f) => n + f.count, 0);
+      expect(lw.objects.filter((o) => o.type !== 'logpage' && !lw.starter.includes(o.id)).length).toBeGreaterThan(wanted * 0.97);
+      for (const o of lw.objects) {
+        if (o.type !== 'logpage') expect(kinds.has(o.type)).toBe(true);
+        expect(lw.inLake(o.x, o.z, 8)).toBe(true);
+        expect(lw.zoneAt(o.x, o.z)).toBeGreaterThanOrEqual(L.minZone);
+        expect(lw.springAt(o.x, o.z)).toBe(-1);
+      }
+      expect(lw.objects.filter((o) => o.type === 'logpage').length).toBe(6);
+      expect(lw.zoneAt(L.shore.x, L.shore.z - 10)).toBe(L.minZone);
+      expect(lw.zoneAt(0, 0)).toBe(5);
+      expect(lw.zoneAt(L.r + 1, 0)).toBe(0);
+    }
+  });
+
+  it('gives the mountain lake springs of thin ice and the bay leads that drift', () => {
+    const t = new World(8, 'tarn'), b = new World(8, 'bay');
+    expect(t.springs.length).toBeGreaterThanOrEqual(6);
+    expect(t.leads.length).toBe(0);
+    for (const s of t.springs) expect(t.snowAt(s.x, s.z)).toBeLessThan(60);
+    expect(b.leads.length).toBeGreaterThanOrEqual(3);
+    const l = b.leads[0];
+    b.leadT = 0.1;
+    const n = b.leadNow(l, 0.1);
+    const mx = (n.ax + n.bx) / 2, mz = (n.az + n.bz) / 2;
+    expect(b.isWater(mx, mz)).toBe(true);
+    expect(b.canCut(b.cellAt(mx, mz))).toBe(false);
+    // it moves: half a day later the same spot is (almost always) somewhere else
+    const later = b.leadNow(l, 0.6);
+    expect(Math.hypot((later.ax + later.bx) / 2 - mx, (later.az + later.bz) / 2 - mz)).toBeGreaterThan(5);
+    // never near the cabin
+    for (let k = 0; k < 24; k++) { b.leadT = k / 24; expect(b.isWater(LAKES.bay.shore.x, LAKES.bay.shore.z - 30)).toBe(false); }
   });
 
   it('has all hull locks, each in its own cell around the ship', () => {

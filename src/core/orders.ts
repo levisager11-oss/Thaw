@@ -28,6 +28,8 @@ export function orderWants(o: Order, c: CargoItem): boolean {
 export interface OrderWorld {
   /** The deepest zone the player's tool cuts. */
   reach: number;
+  /** The shallowest ice this lake has (1 unless it is a deep lake). */
+  minZone?: number;
   /** Slots on the player's sled. */
   sled: number;
   /** How many finds of this kind the player can still get hold of (in the ice, on the sled, in piles). */
@@ -45,7 +47,8 @@ export function makeOrder(w: OrderWorld, taken: readonly Order[], rnd: () => num
 
   if (!finds.length || (!hasBlocks && rnd() < 0.34)) {
     if (hasBlocks) return null;
-    const zone = reach > 1 && rnd() < 0.3 ? reach - 1 : reach;
+    const zone = Math.max(w.minZone ?? 1, reach > 1 && rnd() < 0.3 ? reach - 1 : reach);
+    if (zone > reach) return null;
     const loads = 1 + Math.floor(rnd() * 3) * 0.5;                    // one, one and a half or two sled loads
     const need = Math.max(6, Math.round((w.sled * loads) / 2) * 2);
     return { kind: 'block', id: 'ice', zone, need, have: 0, reward: nicePrice(need * BLOCK_VALUE[zone] * BLOCK_BONUS) };

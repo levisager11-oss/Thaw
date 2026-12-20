@@ -1,7 +1,8 @@
 // Starting, saving and loading a game. The save is one small JSON string in localStorage
 // (Toki copies localStorage to the player's account by itself).
-import { BROOMS, FIND_BY_ID, SAVE_KEY, SETTINGS_KEY, SHIP, SKATES, SLEDS, SPAWN, TOOLS } from './config';
+import { BROOMS, FIND_BY_ID, SAVE_KEY, SETTINGS_KEY, SKATES, SLEDS, TOOLS } from './config';
 import type { StationKind } from './config';
+import { LAKE_IDS, isLakeId, lakeOf, type LakeId } from './lakes';
 import type { CargoItem, GameState, LakeSave, Order, PlayerBody, PlayerSave, Settings, Station, Stats } from './types';
 import { World } from './world';
 
@@ -39,9 +40,10 @@ export function saveSettings(s: Settings): void {
 }
 
 // ---------- a fresh game ----------
-export function newBody(): PlayerBody {
+export function newBody(kind: LakeId = 'home'): PlayerBody {
+  const spawn = lakeOf(kind).spawn;
   return {
-    x: SPAWN.x, z: SPAWN.z, y: 0, vx: 0, vz: 0, vy: 0,
+    x: spawn.x, z: spawn.z, y: 0, vx: 0, vz: 0, vy: 0,
     heading: 0, speed: 0, slip: 0, lean: 0,
     airborne: false, spin: 0, drifting: false, driftM: 0,
     cutting: false, cutProgress: 0, cutCell: -1,
@@ -54,14 +56,14 @@ const newStats = (): Stats => ({ blocks: 0, finds: 0, swept: 0, tricks: 0, bestC
 function newPlayer(): PlayerSave {
   return {
     coins: 0, totalEarned: 0, tool: 0, skates: 0, sled: 0, broom: 0, cargo: [],
-    inventory: { crew: 0, machine: 0, lamp: 0 }, orders: [], found: {}, stats: newStats(),
+    inventory: { crew: 0, machine: 0, lamp: 0 }, orders: [], found: {}, stats: newStats(), visited: ['home'],
   };
 }
 
-function newLake(seed: number): LakeSave {
+export function newLake(seed: number, kind: LakeId = 'home'): LakeSave {
   return {
-    seed, freed: [], hull: [], stations: [], stationsBought: { crew: 0, machine: 0, lamp: 0 },
-    pages: [], time: 0.08, finished: false, playS: 0, finishS: 0,
+    kind, seed, freed: [], hull: [], stations: [], stationsBought: { crew: 0, machine: 0, lamp: 0 },
+    pages: [], time: 0.08, finished: false, playS: 0, finishS: 0, leftT: 0,
   };
 }
 
@@ -74,7 +76,7 @@ function makeState(player: PlayerSave, lake: LakeSave, settings: Settings, body:
     mode: 'intro', paused: false,
     zone: 1, nearShore: false, recording: false, guest: false,
     hullFreed: lake.hull.length,
-    star: null,
+    star: null, gust: null, creak: 0,
   };
 }
 
@@ -83,20 +85,52 @@ function sledBehind(b: PlayerBody): { x: number; z: number; heading: number } {
   return { x: b.x - Math.sin(b.heading) * 3.4, z: b.z + Math.cos(b.heading) * 3.4, heading: b.heading };
 }
 
-export function newGame(settings: Settings, seed?: number): { state: GameState; world: World } {
+export function newGame(settings: Settings, seed?: number, kind: LakeId = 'home'): { state: GameState; world: World } {
   const s = (seed ?? Math.floor(Math.random() * 0x7fffffff)) >>> 0;
-  const world = new World(s);
-  const state = makeState(newPlayer(), newLake(world.seed), settings, newBody());
+  const world = new World(s, kind);
+  const state = makeState(newPlayer(), newLake(world.seed, kind), settings, newBody(kind));
   state.zone = world.zoneAt(state.body.x, state.body.z) || 1;
   return { state, world };
 }
 
 // ---------- saving ----------
-interface Stored {
-  v: 1; t: number; player: PlayerSave; lake: LakeSave; cut: string; snow: string; pos: [number, number, number];
+/** One lake as it is kept: the lake, its cut cells, its snow and where the skater stood. */
+interface StoredLake { lake: LakeSave; cut: string; snow: string; pos: [number, number, number] }
+/**
+ * The save. Its top level is the great lake, as in the first version; the other lakes the player has
+ * skated on are kept in `away`, and `here` says which lake the game was on.
+ */
+interface Stored extends StoredLake {
+  v: 1; t: number; player: PlayerSave; here?: LakeId; away?: Partial<Record<LakeId, StoredLake>>;
 }
 
 function round2(n: number): number { return Math.round(n * 100) / 100; }
+
+function readStored(ls: Storage): any {
+  const raw = ls.getItem(SAVE_KEY);
+  const old = raw ? safeParse(raw) : null;
+  return old && typeof old === 'object' && old.v === 1 && old.lake ? old : null;
+}
+
+/** The lake the player is on, ready to be kept. */
+function packLake(state: GameState, world: World): StoredLake {
+  const lake: LakeSave = {
+    ...state.lake,
+    kind: world.kind,
+    freed: [...world.freed],
+    time: round2(state.lake.time), playS: Math.round(state.lake.playS), finishS: Math.round(state.lake.finishS),
+    stations: state.lake.stations.map((s) => ({ ...s, x: round2(s.x), z: round2(s.z), timer: round2(s.timer), earned: Math.round(s.earned) })),
+  };
+  const b = state.body;
+  return { lake, cut: world.packCut(), snow: world.packSnow(), pos: [round2(b.x), round2(b.z), round2(b.heading)] };
+}
+
+/** A new great lake, for a save that has none yet. */
+function freshHome(): StoredLake {
+  const fresh = new World(Math.floor(Math.random() * 0x7fffffff));
+  const b = newBody();
+  return { lake: newLake(fresh.seed), cut: fresh.packCut(), snow: fresh.packSnow(), pos: [b.x, b.z, b.heading] };
+}
 
 export function saveGame(state: GameState, world: World): void {
   const ls = store();
@@ -112,29 +146,27 @@ export function saveGame(state: GameState, world: World): void {
         ls.setItem(SAVE_KEY, JSON.stringify(old));
       } else {
         // no lake of their own yet: start one, so nothing earned as a guest is lost
-        const fresh = new World(Math.floor(Math.random() * 0x7fffffff));
-        const b = newBody();
-        const out: Stored = {
-          v: 1, t: Date.now(), player: state.player, lake: newLake(fresh.seed),
-          cut: fresh.packCut(), snow: fresh.packSnow(), pos: [b.x, b.z, b.heading],
-        };
+        const out: Stored = { v: 1, t: Date.now(), player: state.player, ...freshHome() };
         ls.setItem(SAVE_KEY, JSON.stringify(out));
       }
       return;
     }
-    const lake: LakeSave = {
-      ...state.lake,
-      freed: [...world.freed],
-      time: round2(state.lake.time), playS: Math.round(state.lake.playS), finishS: Math.round(state.lake.finishS),
-      stations: state.lake.stations.map((s) => ({ ...s, x: round2(s.x), z: round2(s.z), timer: round2(s.timer), earned: Math.round(s.earned) })),
-    };
-    const b = state.body;
+    const here = packLake(state, world);
+    const old = readStored(ls);
+    const away: Partial<Record<LakeId, StoredLake>> = {};
+    for (const id of LAKE_IDS) if (id !== 'home' && old?.away?.[id]?.lake) away[id] = old.away[id];
+    let home: StoredLake;
+    if (world.kind === 'home') home = here;
+    else {
+      away[world.kind] = here;
+      home = old ? { lake: old.lake, cut: old.cut, snow: old.snow, pos: old.pos } : freshHome();
+    }
     const out: Stored = {
       v: 1, t: Date.now(),
       player: { ...state.player, stats: { ...state.player.stats, distance: Math.round(state.player.stats.distance), airtime: round2(state.player.stats.airtime), swept: Math.round(state.player.stats.swept * 10000) / 10000 } },
-      lake, cut: world.packCut(), snow: world.packSnow(),
-      pos: [round2(b.x), round2(b.z), round2(b.heading)],
+      ...home, here: world.kind,
     };
+    if (Object.keys(away).length) out.away = away;
     ls.setItem(SAVE_KEY, JSON.stringify(out));
   } catch (err) {
     console.warn('[save] could not save', err);
@@ -205,7 +237,10 @@ function readFound(v: any): Record<string, number> {
 
 function readPlayer(p: any): PlayerSave {
   const st = p?.stats ?? {};
+  const visited: LakeId[] = ['home'];
+  if (Array.isArray(p?.visited)) for (const v of p.visited) if (isLakeId(v) && !visited.includes(v)) visited.push(v);
   return {
+    visited,
     coins: int(p?.coins, 0, 0, 1e12), totalEarned: int(p?.totalEarned, 0, 0, 1e13),
     tool: int(p?.tool, 0, 0, TOOLS.length - 1), skates: int(p?.skates, 0, 0, SKATES.length - 1),
     sled: int(p?.sled, 0, 0, SLEDS.length - 1), broom: int(p?.broom, 0, 0, BROOMS.length - 1),
@@ -238,9 +273,10 @@ function readStations(list: unknown): Station[] {
 /** A lake as it came from a save or from a friend: every number checked. */
 export function readLake(l: any, world: World): LakeSave {
   return {
+    kind: world.kind,
     seed: world.seed,
     freed: readIds(l?.freed, world.objects.length),
-    hull: readIds(l?.hull, SHIP.locks),
+    hull: readIds(l?.hull, world.hull.length),
     stations: readStations(l?.stations),
     stationsBought: readCounts(l?.stationsBought, 20),
     pages: readIds(l?.pages, 6),
@@ -248,8 +284,12 @@ export function readLake(l: any, world: World): LakeSave {
     finished: l?.finished === true,
     playS: num(l?.playS, 0, 0, 1e9),
     finishS: num(l?.finishS, 0, 0, 1e9),
+    leftT: num(l?.leftT, 0, 0, 1e15),
   };
 }
+
+/** The kind of lake a saved or sent lake is (older ones say nothing: the great lake). */
+export const lakeKind = (l: any): LakeId => (isLakeId(l?.kind) ? l.kind : 'home');
 
 /** Put a saved (or sent) lake into a world: freed finds, hull, cuts, snow, in that order. */
 export function applyLake(world: World, lake: LakeSave, cut: unknown, snow: unknown): void {
@@ -260,6 +300,43 @@ export function applyLake(world: World, lake: LakeSave, cut: unknown, snow: unkn
   if (lake.finished) world.openAll();
 }
 
+/** Build a kept lake: its world, the lake and where the skater stood. Throws if it is not a lake. */
+function openLake(sl: any, kind: LakeId): { world: World; lake: LakeSave; body: PlayerBody } {
+  if (!sl || typeof sl !== 'object' || !sl.lake || !Number.isFinite(sl.lake.seed)) throw new Error('not a lake');
+  const world = new World(sl.lake.seed, kind);
+  const lake = readLake(sl.lake, world);
+  applyLake(world, lake, sl.cut, sl.snow);
+  const body = newBody(kind);
+  const pos = sl.pos;
+  if (Array.isArray(pos) && world.inLake(num(pos[0], NaN), num(pos[1], NaN), 2) && !world.isWater(pos[0], pos[1])) {
+    body.x = pos[0]; body.z = pos[1]; body.heading = num(pos[2], 0, -1e3, 1e3);
+  }
+  return { world, lake, body };
+}
+
+/**
+ * Another lake for a player who travels there: as they left it, or a new one. The skater stands by its cabin.
+ * awayS: seconds since they skated off it (0 for a new lake).
+ */
+export function loadLake(kind: LakeId): { world: World; lake: LakeSave; body: PlayerBody; awayS: number } {
+  const ls = store();
+  let kept: any = null;
+  try {
+    const s = ls ? readStored(ls) : null;
+    kept = kind === 'home' ? s : s?.away?.[kind];
+  } catch { kept = null; }
+  if (kept) {
+    try {
+      const o = openLake(kept, kind);
+      Object.assign(o.body, newBody(kind));
+      const awayS = o.lake.leftT > 0 ? Math.max(0, (Date.now() - o.lake.leftT) / 1000) : 0;
+      return { ...o, awayS };
+    } catch (err) { console.warn('[save] could not read a kept lake; it freezes over anew', err); }
+  }
+  const world = new World(Math.floor(Math.random() * 0x7fffffff), kind);
+  return { world, lake: newLake(world.seed, kind), body: newBody(kind), awayS: 0 };
+}
+
 export function loadGame(settings: Settings): { state: GameState; world: World; awayS: number } | null {
   const ls = store();
   let raw: string | null = null;
@@ -268,14 +345,14 @@ export function loadGame(settings: Settings): { state: GameState; world: World; 
   try {
     const s = JSON.parse(raw);
     if (!s || typeof s !== 'object' || s.v !== 1 || !s.lake || !Number.isFinite(s.lake.seed)) throw new Error('not a Thaw save');
-    const world = new World(s.lake.seed);
-    const lake = readLake(s.lake, world);
-    applyLake(world, lake, s.cut, s.snow);
-    const player = readPlayer(s.player);
-    const body = newBody();
-    if (Array.isArray(s.pos) && world.inLake(num(s.pos[0], NaN), num(s.pos[1], NaN), 2) && !world.isWater(s.pos[0], s.pos[1])) {
-      body.x = s.pos[0]; body.z = s.pos[1]; body.heading = num(s.pos[2], 0, -1e3, 1e3);
+    let opened = openLake(s, 'home');
+    const here = isLakeId(s.here) ? s.here : 'home';
+    if (here !== 'home' && s.away?.[here]) {
+      try { opened = openLake(s.away[here], here); } catch (err) { console.warn('[save] could not read the lake the player was on; back to the great lake', err); }
     }
+    const { world, lake, body } = opened;
+    const player = readPlayer(s.player);
+    if (!player.visited.includes(world.kind)) player.visited.push(world.kind);
     const state = makeState(player, lake, settings, body);
     state.zone = world.zoneAt(body.x, body.z) || 1;
     state.player.stats.swept = world.sweptShare();

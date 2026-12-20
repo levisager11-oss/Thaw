@@ -1,10 +1,12 @@
 // Puts the parts together: the rules, the view, the interface, sound, co-op, saving and the ending.
 import { createAudio } from './audio/audio';
-import { LAKE_R, QUALITY, SHIP, SPAWN, stationCost as _sc, type Quality, type StationKind, type UpgradeKind } from './core/config';
+import { QUALITY, TOOLS, stationCost as _sc, type Quality, type StationKind, type UpgradeKind } from './core/config';
 import { createBus } from './core/events';
+import { currentGoal } from './core/goals';
 import { createInput } from './core/input';
+import { LAKES, clockTime, type LakeId } from './core/lakes';
 import { createSim, type Sim } from './core/sim';
-import { applyLake, clearSave, loadGame, loadSettings, newBody, newGame, readLake, saveGame, saveSettings } from './core/state';
+import { applyLake, clearSave, lakeKind, loadGame, loadLake, loadSettings, newBody, newGame, readLake, saveGame, saveSettings } from './core/state';
 import type { GameAPI, GameState, InputState, NetMsg, Settings, TouchInput } from './core/types';
 import { World } from './core/world';
 import { createNet } from './net/net';
@@ -15,7 +17,7 @@ import { createUI } from './ui/ui';
 import * as THREE from 'three';
 
 const smooth = (t: number) => { const x = Math.min(1, Math.max(0, t)); return x * x * (3 - 2 * x); };
-const FIRST_TIME = 0.385; // a new game starts in the late afternoon: the first sunset and aurora are minutes away
+const FIRST_TIME = 0.27; // a new game starts just after noon: light for the first trip, and the first sunset and aurora a few minutes away
 const MORNING = 0.09;
 
 function startQuality(s: Settings): Quality {
@@ -88,7 +90,53 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     sweptShare: () => world.sweptShare(),
     project: (x, y, z) => view.project(x, y, z),
     offlineEarned,
+    lakeDef: () => world.def,
+    lakeOpen: (id: LakeId) => lakeOpen(id),
+    travelBlock: (id: LakeId) => travelBlock(id),
+    travel: (id: LakeId) => travel(id),
+    guidePoint: () => (state.mode === 'play' ? currentGoal(state, false, world)?.at ?? null : null),
   };
+
+  // ---------- the other lakes ----------
+  function lakeOpen(id: LakeId): boolean {
+    return state.player.tool >= LAKES[id].unlockTool || state.player.visited.includes(id);
+  }
+  function travelBlock(id: LakeId): string | null {
+    if (world.kind === id) return 'You are here';
+    if (!lakeOpen(id)) return `Opens with the ${TOOLS[LAKES[id].unlockTool].name.toLowerCase()}`;
+    if (state.guest) return 'Your friend chooses the lake';
+    if (state.mode === 'spring') return null;
+    if (state.mode !== 'play') return 'Not now';
+    if (!state.nearShore) return 'Set off from the cabin';
+    return null;
+  }
+  function travel(id: LakeId): boolean {
+    if (travelBlock(id) !== null) return false;
+    if (finaleT >= 0) endFinale();
+    state.lake.leftT = Date.now();
+    save();
+    const next = loadLake(id);
+    next.lake.leftT = 0;
+    state.lake = next.lake;
+    Object.assign(state.body, next.body);
+    state.sled.x = state.body.x; state.sled.z = state.body.z + 3.4; state.sled.heading = state.body.heading;
+    state.player.cargo.length = 0;   // sold at the cabin before setting off (nothing is left in spring either)
+    const first = !state.player.visited.includes(id);
+    if (first) state.player.visited.push(id);
+    swapWorld(next.world);
+    view.snapCamera();
+    if (next.awayS > 90 && !state.lake.finished) {
+      const n = sim.creditOffline(next.awayS);
+      if (n > 0) bus.emit('toast', { text: `Your crews here earned ${n.toLocaleString('en-US')} coins while you were away.`, kind: 'good' });
+    }
+    if (net.status === 'open' && net.isHost) sendWorld();
+    bus.emit('lake', { id, first });
+    save();
+    return true;
+  }
+  function sendWorld(to?: string): void {
+    net.send({ k: 'world', lake: state.lake, cut: world.packCut(), snow: world.packSnow(), time: state.lake.time }, to);
+  }
 
   // ---------- saving ----------
   let resetting = false, saveT = 0;
@@ -112,7 +160,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   }
   function placeAtSpawn(): void {
     const side = (Math.random() - 0.5) * 16;
-    Object.assign(state.body, newBody(), { x: SPAWN.x + side });
+    Object.assign(state.body, newBody(world.kind), { x: world.def.spawn.x + side });
     state.sled.x = state.body.x; state.sled.z = state.body.z + 3.4; state.sled.heading = 0;
     view.snapCamera();
   }
@@ -120,20 +168,25 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
 
   net.onMessage((from: string, msg: NetMsg) => {
     if (msg.k === 'needWorld') {
-      if (net.isHost) net.send({ k: 'world', lake: state.lake, cut: world.packCut(), snow: world.packSnow(), time: state.lake.time }, from);
+      if (net.isHost) sendWorld(from);
       sayHi(from);
       return;
     }
     if (msg.k === 'world') {
-      if (!state.guest) return;
-      const w = new World(msg.lake.seed);
+      if (!state.guest || !msg.lake || !Number.isFinite(msg.lake.seed)) return;
+      const again = world.kind === lakeKind(msg.lake) && world.seed === (msg.lake.seed >>> 0);
+      const w = new World(msg.lake.seed, lakeKind(msg.lake));
       const lake = readLake(msg.lake, w);
       applyLake(w, lake, msg.cut, msg.snow);
-      lake.time = typeof msg.time === 'number' ? msg.time : lake.time;
+      lake.time = typeof msg.time === 'number' && Number.isFinite(msg.time) ? ((msg.time % 1) + 1) % 1 : lake.time;
       state.lake = lake;
+      state.player.cargo.length = again ? state.player.cargo.length : 0;
       swapWorld(w);
       placeAtSpawn();
-      bus.emit('toast', { text: 'You are on your friend’s lake. Coins and upgrades you earn are yours to keep.', kind: 'good' });
+      const first = !state.player.visited.includes(w.kind);
+      if (first) state.player.visited.push(w.kind);
+      bus.emit('lake', { id: w.kind, first });
+      bus.emit('toast', { text: w.kind === 'home' ? 'You are on your friend’s lake. Coins and upgrades you earn are yours to keep.' : `Your friend took everyone to ${w.def.name}. Coins and upgrades you earn are yours to keep.`, kind: 'good' });
       return;
     }
     sim.onNet(from, msg);
@@ -161,6 +214,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
       Object.assign(state.sled, mine.state.sled);
       swapWorld(mine.world);
       view.snapCamera();
+      bus.emit('lake', { id: world.kind, first: false });
     } else if (e.status !== 'open' && e.status !== 'connecting') {
       state.remotes.clear();
     }
@@ -184,7 +238,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   });
   function stageTo(n: number): void { if (finaleStage < n) { finaleStage = n; bus.emit('finale', { stage: n }); } }
   function towardsMorning(dt: number): void {
-    let d = MORNING - state.lake.time;
+    let d = clockTime(world.def, MORNING) - state.lake.time;
     d -= Math.round(d); // the short way round the clock
     if (Math.abs(d) > 0.004) state.lake.time = (((state.lake.time + Math.sign(d) * Math.min(Math.abs(d), dt * 0.035)) % 1) + 1) % 1;
   }
@@ -193,6 +247,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     const L: FinaleLook = view.look;
     finaleA += dt * 0.07;
     let radius = 78, height = 40, ty = 2, fov = 50;
+    const K = finaleScale();
     if (T < 3) { L.glow = T / 3; }
     if (T >= 3) {
       stageTo(1);
@@ -219,15 +274,20 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
       radius = 88 + smooth((T - 22) / 12) * 30; height = 24 - smooth((T - 22) / 12) * 9; ty = 11;
     }
     if (T >= 34) { stageTo(4); towardsMorning(dt); radius = 118; height = 15 + Math.sin(T * 0.1) * 4; ty = 11; fov = 46; }
-    shot.pos.set(Math.sin(finaleA) * radius, height, Math.cos(finaleA) * radius);
-    shot.target.set(0, ty, 0); shot.fov = fov;
+    shot.pos.set(Math.sin(finaleA) * radius * K, Math.max(4, height * K), Math.cos(finaleA) * radius * K);
+    shot.target.set(0, ty * K, 0); shot.fov = fov;
     view.shot = shot;
+  }
+  /** The ending's camera goes as close as what lies in the middle is small. */
+  function finaleScale(): number {
+    const C = world.def.centre;
+    return Math.max(0.45, Math.min(1, Math.max(C.length, C.beam) / 62));
   }
   function endFinale(): void {
     if (state.mode !== 'finale' && state.mode !== 'spring') return;
     finaleT = -1;
     view.look = { ...SPRING };
-    state.lake.time = MORNING;
+    state.lake.time = clockTime(world.def, MORNING);
     state.lake.finished = true;
     state.mode = 'spring';
     world.openAll();
@@ -238,9 +298,10 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   function roam(dt: number): void {
     // spring: the camera drifts around the Marigold and out over the lake
     roamA += dt * 0.045;
-    const r = 105 + Math.sin(roamA * 0.6) * 55, h = 13 + Math.sin(roamA * 0.43 + 1) * 7;
+    const K = finaleScale();
+    const r = (105 + Math.sin(roamA * 0.6) * 55) * K, h = (13 + Math.sin(roamA * 0.43 + 1) * 7) * Math.max(0.6, K);
     shot.pos.set(Math.sin(roamA) * r, h, Math.cos(roamA) * r);
-    shot.target.set(0, 10, 0); shot.fov = 48;
+    shot.target.set(0, 10 * K, 0); shot.fov = 48;
     view.shot = shot;
   }
   function introShot(t: number): void {
@@ -269,7 +330,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     const b = state.body;
     let steer = Math.sin(autoT * 0.55) * 0.55 + Math.sin(autoT * 0.19 + 1) * 0.35;
     const r = Math.hypot(b.x, b.z);
-    if (r > LAKE_R - 70 || r < SHIP.length * 0.7) {
+    if (r > world.def.r - 70 || r < world.def.centre.length * 0.7 + 10) {
       // turn back towards the ring between the shore and the ship
       const want = Math.atan2(-b.x, b.z) + (r < 100 ? Math.PI : 0);
       let d = want - b.heading; d = ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;

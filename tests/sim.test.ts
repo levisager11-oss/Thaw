@@ -3,9 +3,10 @@ import {
   AUTO, BLOCK_VALUE, BROOMS, CELL, FIND_BY_ID, LAKE_R, SAVE_KEY, SHIP, SHORE, SKATE, SKATES, SLEDS, STATIONS, TOOLS, ZONE_R, stationCost,
 } from '../src/core/config';
 import { createBus } from '../src/core/events';
-import { createSim, cutTargetCells, slotsUsed } from '../src/core/sim';
+import { WELCOME_BONUS, createSim, cutTargetCells, slotsUsed } from '../src/core/sim';
 import type { Sim } from '../src/core/sim';
-import { defaultSettings, loadGame, loadSettings, newGame, saveGame, saveSettings } from '../src/core/state';
+import { LAKES, type LakeId } from '../src/core/lakes';
+import { defaultSettings, lakeKind, loadGame, loadLake, loadSettings, newGame, readLake, saveGame, saveSettings } from '../src/core/state';
 import type { Bus, GameEvents, GameState, InputState, NetAPI, NetMsg } from '../src/core/types';
 import { CUT_OPEN, CUT_WATER, World } from '../src/core/world';
 
@@ -34,12 +35,13 @@ const idle = (): InputState => ({ steer: 0, throttle: 0, drift: false, action: f
 const DT = 1 / 60;
 
 interface Rig { state: GameState; world: World; bus: Bus; net: FakeNet; sim: Sim; input: InputState; log: { type: string; e: any }[] }
-function rig(seed = 4242): Rig {
-  const { state, world } = newGame(defaultSettings(), seed);
+function rig(seed = 4242, kind: LakeId = 'home'): Rig {
+  const { state, world } = newGame(defaultSettings(), seed, kind);
   state.mode = 'play';
   const bus = createBus(), net = fakeNet(), log: { type: string; e: any }[] = [];
   const types: (keyof GameEvents)[] = ['coins', 'trick', 'jump', 'land', 'splash', 'cutStart', 'cutStop', 'cutDone', 'blockLoaded', 'findFreed',
-    'findSeen', 'page', 'sledFull', 'tooDeep', 'sell', 'bought', 'stationPlaced', 'pileCollected', 'hull', 'enterShore', 'leaveShore', 'finale', 'toast', 'driftEnd'];
+    'findSeen', 'page', 'sledFull', 'tooDeep', 'sell', 'bought', 'stationPlaced', 'pileCollected', 'hull', 'enterShore', 'leaveShore', 'finale', 'toast', 'driftEnd',
+    'gust', 'thin'];
   for (const t of types) bus.on(t, (e) => log.push({ type: t, e }));
   return { state, world, bus, net, sim: createSim(state, world, bus, net), input: idle(), log };
 }
@@ -287,10 +289,16 @@ describe('the shore', () => {
     run(r, 0.1);
     expect(r.state.nearShore).toBe(true);
     expect(count(r, 'enterShore')).toBe(1);
-    expect(r.state.player.coins).toBe(18);
-    expect(r.state.player.totalEarned).toBe(18);
+    // the first load ever: the buyer adds a welcome
+    expect(r.state.player.coins).toBe(18 + WELCOME_BONUS);
+    expect(r.state.player.totalEarned).toBe(18 + WELCOME_BONUS);
     expect(r.state.player.cargo.length).toBe(0);
-    expect(r.log.find((l) => l.type === 'sell')!.e).toEqual({ total: 18, blocks: 1, finds: 1, bonus: 0 });
+    expect(r.log.find((l) => l.type === 'sell')!.e).toEqual({ total: 18, blocks: 1, finds: 1, bonus: WELCOME_BONUS });
+    // and never again
+    put(r, 0, 0); run(r, 0.1);
+    r.state.player.cargo.push({ kind: 'block', id: 'ice', value: 3, slots: 1, zone: 1 });
+    put(r, SHORE.x, SHORE.z - 8); run(r, 0.1);
+    expect(r.state.player.coins).toBe(21 + WELCOME_BONUS);
   });
 
   it('sells upgrades and stations only at the shore', () => {
@@ -648,5 +656,132 @@ describe('progression', () => {
     AUTO.crewBlockS = keep.crewBlockS; AUTO.crewHaulShare = keep.crewHaulShare; STATIONS.crew.costMul = keep.mul;
     keep.costs.forEach((c, i) => { TOOLS[i].cost = c; });
     expect(t).toBeGreaterThan(0);
+  });
+});
+
+describe('the other lakes', () => {
+  it('keeps every lake the player has skated on, and loads the one they were on', () => {
+    // the great lake, with some work done
+    const home = rig(101);
+    home.state.player.coins = 500; home.state.player.tool = 2;
+    home.world.setHull([3]); home.state.lake.hull = [3];
+    home.state.lake.freed = [4]; home.world.setFreed([4]);
+    saveGame(home.state, home.world);
+    // off to High Tarn: a new lake, then work there
+    const t = loadLake('tarn');
+    expect(t.world.kind).toBe('tarn');
+    expect(t.lake.kind).toBe('tarn');
+    expect(t.body.z).toBeCloseTo(LAKES.tarn.spawn.z);
+    const tarn = rig(202, 'tarn');
+    tarn.state.player = home.state.player; tarn.state.player.visited.push('tarn');
+    tarn.state.lake.pages = [2]; tarn.world.setFreed([7]); tarn.state.lake.freed = [7];
+    tarn.state.lake.leftT = 0;
+    saveGame(tarn.state, tarn.world);
+    const raw = JSON.parse(mem.get(SAVE_KEY)!);
+    expect(raw.here).toBe('tarn');
+    expect(raw.lake.seed).toBe(home.world.seed);         // the great lake stays at the top, as older versions read it
+    expect(raw.away.tarn.lake.seed).toBe(tarn.world.seed);
+    expect(mem.get(SAVE_KEY)!.length).toBeLessThan(90000);
+    const got = loadGame(defaultSettings())!;
+    expect(got.world.kind).toBe('tarn');
+    expect(got.world.seed).toBe(tarn.world.seed);
+    expect(got.state.lake.pages).toEqual([2]);
+    expect(got.state.player.visited).toEqual(['home', 'tarn']);
+    expect(got.state.player.coins).toBe(500);
+    // and back home: as it was left
+    const back = loadLake('home');
+    expect(back.world.seed).toBe(home.world.seed);
+    expect(back.lake.hull).toEqual([3]);
+    expect([...back.world.freed]).toEqual([4]);
+    // the tarn again, as it was left, with the time since leaving
+    tarn.state.lake.leftT = Date.now() - 600_000;
+    saveGame(tarn.state, tarn.world);
+    const again = loadLake('tarn');
+    expect(again.world.seed).toBe(tarn.world.seed);
+    expect(again.awayS).toBeGreaterThan(590);
+  });
+
+  it('reads a save from before there were other lakes as the great lake', () => {
+    const r = rig(55);
+    saveGame(r.state, r.world);
+    const raw = JSON.parse(mem.get(SAVE_KEY)!);
+    delete raw.here; delete raw.lake.kind; delete raw.lake.leftT; delete raw.player.visited;
+    mem.set(SAVE_KEY, JSON.stringify(raw));
+    const got = loadGame(defaultSettings())!;
+    expect(got.world.kind).toBe('home');
+    expect(got.state.lake.kind).toBe('home');
+    expect(got.state.player.visited).toEqual(['home']);
+    expect(lakeKind({})).toBe('home');
+    expect(lakeKind({ kind: 'moon' })).toBe('home');
+  });
+
+  it('pays less for salty blocks in the bay, and its tools cut faster', () => {
+    const r = rig(9, 'bay');
+    r.state.player.orders = [];
+    put(r, 30, 300, 0);
+    r.input.action = true;
+    let t = 0;
+    while (!r.state.player.cargo.length && t < 3) { r.sim.step(DT, r.input); t += DT; }
+    expect(r.state.player.cargo[0]?.value).toBe(Math.round(BLOCK_VALUE[r.state.player.cargo[0].zone] * LAKES.bay.blockMul));
+    expect(t).toBeLessThan(TOOLS[0].time);
+  });
+
+  it('High Tarn: thin ice over a spring gives way under a skater who stands still', () => {
+    const r = rig(12, 'tarn');
+    const sp = r.world.springs[0];
+    put(r, sp.x, sp.z);
+    run(r, 1);
+    expect(count(r, 'thin')).toBe(1);          // it creaks first
+    expect(r.state.creak).toBeGreaterThan(0.3);
+    run(r, 1.2);
+    expect(count(r, 'splash')).toBe(1);
+    expect(r.log.filter((l) => l.type === 'thin').map((l) => l.e.phase)).toEqual(['creak', 'break']);
+    expect(r.world.springAt(r.state.body.x, r.state.body.z)).toBe(-1);
+    // skating across is fine
+    put(r, sp.x - sp.r - 1, sp.z, Math.PI / 2);
+    r.state.body.vx = 10;
+    r.input.throttle = 1;
+    run(r, 0.4);
+    expect(count(r, 'splash')).toBe(1);
+  });
+
+  it('High Tarn: gusts are announced, then push', () => {
+    const r = rig(13, 'tarn');
+    put(r, 0, 120);
+    let pushed = 0;
+    run(r, 60, () => { if (r.state.gust?.phase === 'blow') pushed = Math.max(pushed, r.state.body.speed); });
+    const phases = r.log.filter((l) => l.type === 'gust').map((l) => l.e.phase);
+    expect(phases.slice(0, 3)).toEqual(['warn', 'blow', 'calm']);
+    expect(pushed).toBeGreaterThan(3);
+  });
+
+  it('Whalebone Bay: a lead is water, and flying over one is told', () => {
+    const r = rig(14, 'bay');
+    const w = r.world;
+    w.leadT = r.state.lake.time;
+    const n = w.leadNow(w.leads[0], r.state.lake.time);
+    const mx = (n.ax + n.bx) / 2, mz = (n.az + n.bz) / 2;
+    expect(w.isWater(mx, mz)).toBe(true);
+    // skate straight across it, fast: the skater hops it
+    const dx = -(n.bz - n.az), dz = n.bx - n.ax, len = Math.hypot(dx, dz);
+    const ux = dx / len, uz = dz / len;
+    put(r, mx - ux * 14, mz - uz * 14, Math.atan2(ux, -uz));
+    r.state.body.vx = ux * 13; r.state.body.vz = uz * 13;
+    r.input.throttle = 1;
+    run(r, 2.5);
+    expect(r.log.some((l) => l.type === 'land' && l.e.lead)).toBe(true);
+    expect(count(r, 'splash')).toBe(0);
+  });
+
+  it('sends the kind of lake to a friend, and a friend builds the same one', () => {
+    const r = rig(15, 'tarn');
+    r.world.setFreed([3]); r.state.lake.freed = [3];
+    const sent = JSON.parse(JSON.stringify({ lake: r.state.lake }));
+    const w2 = new World(sent.lake.seed, lakeKind(sent.lake));
+    const lake = readLake(sent.lake, w2);
+    expect(w2.kind).toBe('tarn');
+    expect(lake.freed).toEqual([3]);
+    expect(w2.objects).toEqual(r.world.objects);
+    expect(w2.springs).toEqual(r.world.springs);
   });
 });

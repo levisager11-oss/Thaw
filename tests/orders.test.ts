@@ -115,6 +115,7 @@ describe('orders', () => {
       { kind: 'find', id: 'lantern', zone: 1, need: 2, have: 0, reward: 75 },
     ];
     p.cargo = [find('fish'), block(1), block(1), find('lantern')];
+    p.stats.sold = 1;   // not the first load (that one has the welcome on top)
     r.atCabin();
     const sell = r.log.find((l) => l.type === 'sell')!.e;
     expect(sell).toMatchObject({ total: 14 + 3 + 3 + 30, blocks: 2, finds: 2, bonus: 40 });
@@ -201,18 +202,48 @@ describe('orders', () => {
 });
 
 describe('the goal line', () => {
-  it('walks a new player through the first load', () => {
+  it('walks a new player through the first trip: skate, sweep, look, cut, haul', () => {
     const r = rig();
-    const s = r.state, p = s.player;
-    expect(currentGoal(s)?.key).toBe('skate');
-    expect(currentGoal(s, true)?.sub).toMatch(/stick/);
+    const s = r.state, p = s.player, w = r.world;
+    let g = currentGoal(s, false, w)!;
+    expect(g.key).toBe('skate');
+    expect(g.at).not.toBeNull();   // it already points the way
+    expect(currentGoal(s, true, w)?.sub).toMatch(/stick/);
     p.stats.distance = 40;
-    expect(currentGoal(s)?.key).toBe('cut');
-    expect(currentGoal(s, true)?.sub).toMatch(/Tool button/);
-    p.cargo = [block(1), block(1), block(1)]; p.stats.blocks = 3;
-    expect(currentGoal(s)).toMatchObject({ key: 'fill', progress: 0.5, ready: false });
+    g = currentGoal(s, false, w)!;
+    expect(g.key).toBe('sweep');
+    const spot = g.at!;
+    // sweeping the spot shows the finds; the line then points at the nearest one
+    r.world.sweep(spot.x, spot.z, 14);
+    g = currentGoal(s, false, w)!;
+    expect(g.key).toBe('dig');
+    expect(currentGoal(s, true, w)?.sub).toMatch(/Tool button/);
+    expect(w.starter.some((id) => w.objects[id].x === g.at!.x && w.objects[id].z === g.at!.z)).toBe(true);
+    // cutting them out, one by one
+    for (const id of w.starter) { w.freed.add(id); p.cargo.push(find(w.objects[id].type), block(1)); }
+    expect(currentGoal(s, false, w)).toMatchObject({ key: 'haul', ready: true, cabin: true });
+    // without the guided finds (somebody else took them): a block, a few more, then haul
+    p.cargo = [];
+    expect(currentGoal(s, false, w)?.key).toBe('cut');
+    p.cargo = [block(1)];
+    expect(currentGoal(s, false, w)).toMatchObject({ key: 'fill', ready: false });
     while (p.cargo.length < SLEDS[0].value) p.cargo.push(block(1));
-    expect(currentGoal(s)).toMatchObject({ key: 'haul', ready: true, cabin: true });
+    expect(currentGoal(s, false, w)).toMatchObject({ key: 'haul', ready: true, cabin: true });
+  });
+
+  it('pays a welcome on the first load: enough for the hand saw after the guided trip', () => {
+    const r = rig();
+    const p = r.state.player, w = r.world;
+    p.orders = [];
+    for (const id of w.starter) { w.freed.add(id); p.cargo.push({ ...find(w.objects[id].type), value: FIND_BY_ID[w.objects[id].type].value }, block(1)); }
+    r.atCabin();
+    expect(p.coins).toBeGreaterThanOrEqual(TOOLS[1].cost);
+    expect(currentGoal(r.state, false, w)).toMatchObject({ key: 'buy0', ready: true, cabin: true });
+    const before = p.coins;
+    p.cargo = [block(1)];
+    r.state.body.x = 0; r.state.body.z = 0; r.sim.step(1 / 60, idle());
+    r.atCabin();
+    expect(p.coins).toBe(before + BLOCK_VALUE[1]);   // only once
   });
 
   it('then names the next tool, says when it can be bought, and ends with the ship', () => {
@@ -229,6 +260,8 @@ describe('the goal line', () => {
     expect(currentGoal(s)?.key).toBe('full');
     p.cargo = [];
     p.tool = 3; p.coins = 10;
+    expect(currentGoal(s)?.text).toMatch(/High Tarn/);    // a lake that has opened comes first
+    p.visited = ['home', 'tarn', 'bay'];
     expect(currentGoal(s)?.text).toMatch(/hot-water drill/);
     p.tool = 4;
     g = currentGoal(s)!;
