@@ -293,7 +293,7 @@ describe('the shore', () => {
     expect(r.state.player.coins).toBe(18 + WELCOME_BONUS);
     expect(r.state.player.totalEarned).toBe(18 + WELCOME_BONUS);
     expect(r.state.player.cargo.length).toBe(0);
-    expect(r.log.find((l) => l.type === 'sell')!.e).toEqual({ total: 18, blocks: 1, finds: 1, bonus: WELCOME_BONUS });
+    expect(r.log.find((l) => l.type === 'sell')!.e).toEqual({ total: 18, blocks: 1, finds: 1, bonus: WELCOME_BONUS, welcome: WELCOME_BONUS });
     // and never again
     put(r, 0, 0); run(r, 0.1);
     r.state.player.cargo.push({ kind: 'block', id: 'ice', value: 3, slots: 1, zone: 1 });
@@ -448,6 +448,19 @@ describe('co-op', () => {
     b.state.guest = true;
     return [a, b];
   }
+
+  it('drops changes made on a lake the room has left, and takes them from older games', () => {
+    const [a, b] = pair();
+    const i = a.world.cellAt(40, 300), j = a.world.cellAt(46, 300);
+    b.sim.onNet('a', { k: 'cut', cells: [i], reach: 1, freed: [], by: 'a', w: a.world.seed + 1 });
+    expect(b.world.canCut(i)).toBe(true);
+    b.sim.onNet('a', { k: 'cut', cells: [j], reach: 1, freed: [], by: 'a' });
+    expect(b.world.canCut(j)).toBe(false);
+    a.input.action = true;
+    put(a, 80, 300, 0);
+    run(a, 2.5);
+    expect(a.net.sent.some((m) => m.k === 'cut' && m.w === a.world.seed)).toBe(true);
+  });
 
   it('keeps cuts, finds, snow, stations and positions in step', () => {
     const [a, b] = pair();

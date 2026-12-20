@@ -158,7 +158,7 @@ export function createPanels(ctx: Ctx) {
     shopList.replaceChildren(
       ...(p.orders.length ? [h('h3', 'section', 'The buyer wants'), wants, wantsNote] : []),
       h('h3', 'section', 'Gear'), gear, h('h3', 'section', 'Help on the ice'), auto,
-      ...(otherOpen || p.tool >= 1 ? [h('h3', 'section', 'Other lakes'), lakeRows(), h('p', 'note', 'Each lake keeps its own ice, crews and story. Your coins and gear go with you.')] : []),
+      ...(otherOpen || p.tool >= 1 ? [h('h3', 'section', 'Lakes'), lakeRows(), h('p', 'note', 'Each lake keeps its own ice, crews and story. Your coins and gear go with you.')] : []),
       hint ?? '');
     shopCoinsShown = -1;
     shopFrame();

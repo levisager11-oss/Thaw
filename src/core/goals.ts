@@ -53,7 +53,7 @@ export function currentGoal(state: GameState, touch = false, world: World | null
     if (trip.length && used < cap) {
       const unseen = trip.filter((id) => !world!.seen.has(id));
       if (unseen.length === trip.length) {
-        return goal('sweep', 'Sweep the snow off the glowing spot', 'Your broom sweeps the snow away as you skate over it', null, false, false, spot);
+        return goal('sweep', 'Sweep the snow off the glowing spot', 'Skate over the snow: your broom sweeps it away', null, false, false, spot);
       }
       // the nearest one that is in view
       let best = trip[0], bestD = Infinity;
@@ -62,12 +62,12 @@ export function currentGoal(state: GameState, touch = false, world: World | null
         if (d < bestD) { bestD = d; best = id; }
       }
       const o = world!.objects[best];
-      return goal('dig', 'Something is frozen in the ice: cut it out', touch ? 'Stop next to a dark shape, face it, hold the Tool button' : 'Stop next to a dark shape, face it, hold E',
+      return goal('dig', 'Cut out what is frozen here', touch ? 'Stop by a dark shape, face it, hold Tool' : 'Stop by a dark shape, face it, hold E',
         (world!.starter.length - trip.length) / Math.max(1, world!.starter.length), false, false, { x: o.x, z: o.z });
     }
     if (used === 0) return goal('cut', 'Cut a block out of the ice', touch ? 'Stop, then hold the Tool button' : 'Stop, then hold E');
     if (used < Math.min(3, cap) && !hasFind) return goal('fill', 'Cut a few more blocks', 'Dark shapes under the ice are worth more than blocks', used / Math.min(3, cap));
-    return goal('haul', 'Haul your load to the cabin and sell it', 'Follow the house on the compass', null, true, true);
+    return goal('haul', 'Haul your load to the cabin', 'Follow the house on the compass to sell it', null, true, true);
   }
 
   if (used >= cap) return goal('full', 'Sled full: haul it to the cabin', '', null, true, true);

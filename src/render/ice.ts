@@ -393,7 +393,11 @@ void main() {
     float gd = length(P - uGuide.xy);
     float pulse = fract(uTime * 0.45);
     float gring = 1.0 - smoothstep(0.0, 0.7, abs(gd - uGuide.z * (0.35 + pulse * 0.9)));
-    col += vec3(0.5, 0.95, 1.0) * uGuide.w * (exp(-gd * gd / (uGuide.z * uGuide.z)) * 0.55 + gring * (1.0 - pulse) * 1.1 + (1.0 - smoothstep(uGuide.z - 0.5, uGuide.z, gd)) * smoothstep(uGuide.z - 1.0, uGuide.z - 0.5, gd) * 0.6);
+    float gedge = (1.0 - smoothstep(uGuide.z - 0.45, uGuide.z, gd)) * smoothstep(uGuide.z - 1.1, uGuide.z - 0.55, gd);
+    float ga = uGuide.w * clamp(gring * (1.0 - pulse) * 0.9 + gedge * 0.85 + exp(-gd * gd / (uGuide.z * uGuide.z)) * 0.22, 0.0, 1.0);
+    // a strong ice blue that shows on white snow by day, and glows by night
+    vec3 gcol = vec3(0.12, 0.62, 1.0) * (0.35 + 0.75 * uDay) + vec3(0.25, 0.8, 1.0) * (1.0 - uDay) * 0.9;
+    col = mix(col, gcol, ga);
   }
   if (uPing.w > 0.0) {
     float pd = length(P - uPing.xy);

@@ -17,7 +17,7 @@ export interface Lead { x: number; z: number; ang: number; half: number; w: numb
 export interface LeadNow { ax: number; az: number; bx: number; bz: number; w: number }
 
 /** The three finds of the guided first trip, a short skate north of where a new game starts (the great lake only). */
-const STARTER = [{ type: 'lantern', dx: -5, dz: -44 }, { type: 'bottle', dx: 4, dz: -40 }, { type: 'fish', dx: -1, dz: -35 }];
+const STARTER = [{ type: 'lantern', dx: -5, dz: -31 }, { type: 'bottle', dx: 4, dz: -27 }, { type: 'fish', dx: -1, dz: -22 }];
 
 const HALF = WORLD / 2;
 
@@ -422,7 +422,7 @@ export class World {
   private placeStarter(taken: Set<number>): void {
     const sp = this.def.spawn;
     STARTER.forEach((s, k) => {
-      for (let ring = 0; ring < 6; ring++) {
+      for (let ring = 0; ring < 9; ring++) {
         for (let step = 0; step < Math.max(1, ring * 6); step++) {
           const a = (step / Math.max(1, ring * 6)) * Math.PI * 2;
           const x = sp.x + s.dx + Math.cos(a) * ring * CELL, z = sp.z + s.dz + Math.sin(a) * ring * CELL;

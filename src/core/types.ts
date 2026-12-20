@@ -152,7 +152,7 @@ export interface GameEvents {
   page: { page: number };
   sledFull: {};
   tooDeep: { need: number };                              // tool index needed
-  sell: { total: number; blocks: number; finds: number; bonus: number };  // bonus: paid for orders, on top
+  sell: { total: number; blocks: number; finds: number; bonus: number; welcome?: number };  // bonus: paid on top (orders, and the welcome)
   orderDone: { order: Order };
   star: { x: number; z: number };                         // one is falling
   starCaught: { coins: number; x: number; z: number };
@@ -248,12 +248,14 @@ export type NetMsg =
   | { k: 'hi'; name: string; color: number }
   | { k: 'world'; lake: LakeSave; cut: string; snow: string; time: number }
   | { k: 'needWorld' }
-  | { k: 'sweep'; p: number[] }                 // x, z, r triples
-  | { k: 'cut'; cells: number[]; reach: number; freed: number[]; by: string }
-  | { k: 'hull'; lock: number }
-  | { k: 'station'; s: Station }
+  | { k: 'sweep'; p: number[]; w?: number }     // x, z, r triples
+  | { k: 'cut'; cells: number[]; reach: number; freed: number[]; by: string; w?: number }
+  | { k: 'hull'; lock: number; w?: number }
+  | { k: 'station'; s: Station; w?: number }
   | { k: 'trick'; name: string; coins: number }
-  | { k: 'finale' };
+  | { k: 'finale'; w?: number };
+// w: the seed of the lake the change was made on (since 2.0): a change made on the lake the room has just
+// left is dropped. Older games send none, and theirs are always taken.
 
 export interface NetAPI {
   readonly status: 'off' | 'connecting' | 'open' | 'closed' | 'error';

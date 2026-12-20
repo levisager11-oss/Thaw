@@ -122,7 +122,6 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     state.lake = next.lake;
     Object.assign(state.body, next.body);
     state.sled.x = state.body.x; state.sled.z = state.body.z + 3.4; state.sled.heading = state.body.heading;
-    state.player.cargo.length = 0;   // sold at the cabin before setting off (nothing is left in spring either)
     const first = !state.player.visited.includes(id);
     if (first) state.player.visited.push(id);
     swapWorld(next.world);
@@ -176,13 +175,11 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     }
     if (msg.k === 'world') {
       if (!state.guest || !msg.lake || !Number.isFinite(msg.lake.seed)) return;
-      const again = world.kind === lakeKind(msg.lake) && world.seed === (msg.lake.seed >>> 0);
       const w = new World(msg.lake.seed, lakeKind(msg.lake));
       const lake = readLake(msg.lake, w);
       applyLake(w, lake, msg.cut, msg.snow);
       lake.time = typeof msg.time === 'number' && Number.isFinite(msg.time) ? ((msg.time % 1) + 1) % 1 : lake.time;
       state.lake = lake;
-      state.player.cargo.length = again ? state.player.cargo.length : 0;
       swapWorld(w);
       placeAtSpawn();
       const first = !state.player.visited.includes(w.kind);

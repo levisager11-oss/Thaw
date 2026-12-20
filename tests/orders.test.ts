@@ -217,7 +217,7 @@ describe('the goal line', () => {
     r.world.sweep(spot.x, spot.z, 14);
     g = currentGoal(s, false, w)!;
     expect(g.key).toBe('dig');
-    expect(currentGoal(s, true, w)?.sub).toMatch(/Tool button/);
+    expect(currentGoal(s, true, w)?.sub).toMatch(/hold Tool/);
     expect(w.starter.some((id) => w.objects[id].x === g.at!.x && w.objects[id].z === g.at!.z)).toBe(true);
     // cutting them out, one by one
     for (const id of w.starter) { w.freed.add(id); p.cargo.push(find(w.objects[id].type), block(1)); }

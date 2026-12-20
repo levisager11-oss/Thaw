@@ -149,7 +149,12 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
 
   const coop = () => net.status === 'open';
   const authority = () => !coop() || net.isHost; // who opens cells for crews, machines and lamps
-  const send = (m: NetMsg) => { if (coop()) { try { net.send(m); } catch { /* the room went away */ } } };
+  const send = (m: NetMsg) => {
+    if (!coop()) return;
+    // changes to the lake say which lake they were made on
+    if (m.k === 'cut' || m.k === 'sweep' || m.k === 'hull' || m.k === 'station' || m.k === 'finale') m.w = world.seed;
+    try { net.send(m); } catch { /* the room went away */ }
+  };
   const me = () => net.id ?? 'me';
   const toolDef = () => TOOLS[clamp(state.player.tool, 0, TOOLS.length - 1)];
   const capacity = () => SLEDS[clamp(state.player.sled, 0, SLEDS.length - 1)].value;
@@ -646,7 +651,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     earn(total, 'sell', SHORE.x, SHORE.z, true);
     if (bonus > 0) { earn(bonus, 'order', SHORE.x, SHORE.z, true); state.player.stats.orders += filled.length; }
     if (welcome > 0) earn(welcome, 'gift', SHORE.x, SHORE.z, true);
-    bus.emit('sell', { total, blocks, finds, bonus: bonus + welcome });
+    bus.emit('sell', welcome ? { total, blocks, finds, bonus: bonus + welcome, welcome } : { total, blocks, finds, bonus });
     bus.emit('coins', { amount: total + bonus + welcome, reason: 'sell', x: SHORE.x, z: SHORE.z });
     if (welcome > 0) bus.emit('toast', { text: `First load! The buyer adds a welcome of ${welcome} coins.`, kind: 'good' });
     for (const o of filled) bus.emit('orderDone', { order: o });
@@ -906,6 +911,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
 
   function onNet(from: string, msg: NetMsg): void {
     if (!msg || typeof msg !== 'object' || typeof from !== 'string') return;
+    if ('w' in msg && typeof msg.w === 'number' && msg.w !== world.seed) return;   // made on another lake
     switch (msg.k) {
       case 'pos': {
         const fresh = !state.remotes.has(from);
