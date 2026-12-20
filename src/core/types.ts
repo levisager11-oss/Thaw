@@ -1,5 +1,7 @@
 // The contracts between the game's parts. Every module (sim, render, ui, audio, net) talks through these.
 import type { Quality, StationKind, UpgradeKind } from './config';
+import type { Goal } from './goals';
+import type { LakeDef, LakeId } from './lakes';
 
 /** What the player wants this frame. Filled by keyboard, mouse, gamepad and the touch controls. */
 export interface InputState {
@@ -67,8 +69,10 @@ export interface PlayerSave {
   orders: Order[];          // what the buyer wants right now
   found: Record<string, number>; // how many of each kind of find the player has taken out of the ice
   stats: Stats;
+  visited: LakeId[];        // the lakes the player has skated on
 }
 export interface LakeSave {
+  kind: LakeId;             // which lake (lakes.ts); older saves have none: the great lake
   seed: number;
   freed: number[];          // ids of frozen objects taken out
   hull: number[];           // indices of hull locks cut
@@ -79,6 +83,7 @@ export interface LakeSave {
   finished: boolean;        // the ship is free: the lake is in spring
   playS: number;            // seconds played on this lake
   finishS: number;          // playS when the ship came free (0 = not yet)
+  leftT: number;            // when the player last skated off to another lake (ms since 1970), 0 while here
 }
 
 /** The live skater. */
@@ -123,6 +128,10 @@ export interface GameState {
   hullFreed: number;        // count, same as lake.hull.length
   /** A fallen star waiting on the ice (not saved): where, seconds since it appeared, seconds it stays. */
   star: { x: number; z: number; age: number; life: number } | null;
+  /** A gust off the mountains (High Tarn): coming (warn) or blowing, from where it blows (radians, like a heading). Not saved. */
+  gust: { phase: 'warn' | 'blow'; dir: number; t: number } | null;
+  /** 0 to 1: how close the thin ice under a standing skater is to giving way (High Tarn). Not saved. */
+  creak: number;
 }
 
 /** Everything that happens, for sound, pop-ups and the network. */
@@ -131,7 +140,7 @@ export interface GameEvents {
   trick: { name: string; coins: number; combo: number };
   flow: { level: number };
   jump: {};
-  land: { clean: boolean; spin: number; air: number };
+  land: { clean: boolean; spin: number; air: number; lead?: boolean };  // lead: flew over an open lead (the bay)
   driftStart: {}; driftEnd: { metres: number };
   splash: {};
   cutStart: { tool: number };
@@ -143,7 +152,7 @@ export interface GameEvents {
   page: { page: number };
   sledFull: {};
   tooDeep: { need: number };                              // tool index needed
-  sell: { total: number; blocks: number; finds: number; bonus: number };  // bonus: paid for orders, on top
+  sell: { total: number; blocks: number; finds: number; bonus: number; welcome?: number };  // bonus: paid on top (orders, and the welcome)
   orderDone: { order: Order };
   star: { x: number; z: number };                         // one is falling
   starCaught: { coins: number; x: number; z: number };
@@ -163,6 +172,11 @@ export interface GameEvents {
   net: { status: 'off' | 'connecting' | 'open' | 'closed' | 'error'; code?: string; players?: number; reason?: string };
   peer: { id: string; name: string; joined: boolean };
   saved: {};
+  /** The player arrived on a lake (travel, a friend's lake, or a load). */
+  lake: { id: LakeId; first: boolean };
+  gust: { phase: 'warn' | 'blow' | 'calm'; dir: number };
+  /** Thin ice gave way, or is about to. */
+  thin: { phase: 'creak' | 'break' };
 }
 
 export interface Bus {
@@ -192,6 +206,20 @@ export interface GameAPI {
   setRecording(on: boolean): void;
   /** Where things are on the lake, for the compass and the map. */
   mapInfo(): { finds: { x: number; z: number; depth: number; wanted: boolean }[]; stations: Station[] };
+  /** The lake's dangers, for the map: springs of thin ice, and leads where they are now. */
+  mapExtra(): { springs: { x: number; z: number; r: number }[]; leads: { ax: number; az: number; bx: number; bz: number; w: number }[] };
+  /** The lake the player is on. */
+  lakeDef(): LakeDef;
+  /** Whether the player's tools have opened a lake (or they have been there). */
+  lakeOpen(id: LakeId): boolean;
+  /** Why the player cannot travel to a lake right now, or null if they can. */
+  travelBlock(id: LakeId): string | null;
+  /** Skate off to another lake (from the cabin, or from a lake in spring). */
+  travel(id: LakeId): boolean;
+  /** Where the first trip wants the player to go next (a point on the ice), or null. */
+  guidePoint(): { x: number; z: number } | null;
+  /** What to do next (goals.ts), worded for touch or keys. */
+  goal(touch: boolean): Goal | null;
   /** Share of the snow swept away, 0 to 1. */
   sweptShare(): number;
   /** Where a point of the world is on screen (CSS pixels), for pop-ups. */
@@ -220,12 +248,14 @@ export type NetMsg =
   | { k: 'hi'; name: string; color: number }
   | { k: 'world'; lake: LakeSave; cut: string; snow: string; time: number }
   | { k: 'needWorld' }
-  | { k: 'sweep'; p: number[] }                 // x, z, r triples
-  | { k: 'cut'; cells: number[]; reach: number; freed: number[]; by: string }
-  | { k: 'hull'; lock: number }
-  | { k: 'station'; s: Station }
+  | { k: 'sweep'; p: number[]; w?: number }     // x, z, r triples
+  | { k: 'cut'; cells: number[]; reach: number; freed: number[]; by: string; w?: number }
+  | { k: 'hull'; lock: number; w?: number }
+  | { k: 'station'; s: Station; w?: number }
   | { k: 'trick'; name: string; coins: number }
-  | { k: 'finale' };
+  | { k: 'finale'; w?: number };
+// w: the seed of the lake the change was made on (since 2.0): a change made on the lake the room has just
+// left is dropped. Older games send none, and theirs are always taken.
 
 export interface NetAPI {
   readonly status: 'off' | 'connecting' | 'open' | 'closed' | 'error';

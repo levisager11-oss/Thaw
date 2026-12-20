@@ -1,6 +1,7 @@
 // The heads-up display while skating: coins, sled, tool, flow, compass, zone, hull, friends, build bar.
-import { LAKE_R, SHIP, SHORE, SLEDS, STATIONS, TOOLS, TRICKS, ZONE_NAMES, type StationKind } from '../core/config';
-import { currentGoal } from '../core/goals';
+import { LAKE_R, SLEDS, STATIONS, TOOLS, TRICKS, ZONE_NAMES, type StationKind } from '../core/config';
+import { onFirstTrip } from '../core/goals';
+import { skyTime } from '../core/lakes';
 import { orderName } from '../core/orders';
 import type { Ctx } from './ctx';
 import { button, coinToken, crystal, h, icon, retrigger, setText, toggle } from './dom';
@@ -29,7 +30,8 @@ export function createHud(ctx: Ctx) {
   const sled = h('div', 'sled', h('div', 'sled-head', icon('sled'), h('span', 'sled-label', 'Sled'), sledNum), cubes, sledBar);
   const hullFill = h('div', 'hull-fill');
   const hullNum = h('span', 'hull-num');
-  const hull = h('div', 'hull hidden', h('div', 'hull-ship', hullFill), h('div', 'hull-text', h('span', 'hull-label', 'Hull'), hullNum));
+  const hullLabel = h('span', 'hull-label', 'Hull');
+  const hull = h('div', 'hull hidden', h('div', 'hull-ship', hullFill), h('div', 'hull-text', hullLabel, hullNum));
   // the buyer's orders: three tags, shown once the first load is sold
   const orderRows = [0, 1, 2].map(() => {
     const gem = h('i', 'order-gem'), name = h('span', 'order-name'), n = h('span', 'order-n'), pay = h('span', 'order-pay');
@@ -78,10 +80,12 @@ export function createHud(ctx: Ctx) {
   const cabinMk = mk('mk-cabin', icon('cabin'), true);
   const shipMk = mk('mk-ship', icon('ship'), true);
   const starMk = mk('mk-star', h('span', 'mk-flag', icon('star')), true);
+  const guideMk = mk('mk-star mk-guide', h('span', 'mk-flag', icon('map')), true);
   const stationMks = [0, 1, 2].map(() => mk('mk-station', h('span', 'mk-dot'), false));
   const findMks = [0, 1, 2].map(() => mk('mk-find', h('span', 'mk-gem'), false));
-  cabinMk.x = SHORE.x; cabinMk.z = SHORE.z; cabinMk.on = true;
+  cabinMk.on = true;
   shipMk.x = 0; shipMk.z = 0; shipMk.on = true;
+  let lakeShown = '';
 
   // ----- bottom centre: tool, speed, flow -----
   const toolIco = h('div', 'tool-ico');
@@ -124,7 +128,7 @@ export function createHud(ctx: Ctx) {
   let chipsKey = '', compassW = 0, pxPerRad = 1, headingShown = NaN, mapT = 0, distT = 0;
   let promptOn = false, buildOn = false;
   let leftN = 0, leftH = 0;
-  let goalKey = '', goalT = 0, goalProg = -1, goalReady = false, cabinCall = false, zoning = false, ordersOn = false;
+  let goalKey = '', goalT = 0, goalProg = -1, goalReady = false, cabinCall = false, zoning = false, ordersOn = false, tripOn: boolean | null = null;
 
   const measure = () => {
     compassW = compass.clientWidth || 320;
@@ -147,6 +151,15 @@ export function createHud(ctx: Ctx) {
   offs.push(game.bus.on('zone', () => { zoneT = 3.2; }));
   offs.push(game.bus.on('hull', () => retrigger(hull, 'pulse')));
   offs.push(game.bus.on('blockLoaded', () => retrigger(sled, 'bump')));
+  // the other lakes' dangers say so once in a while, never all the time
+  let gustTold = 0, creakTold = 0;
+  offs.push(game.bus.on('gust', (e) => {
+    if (e.phase === 'warn' && performance.now() - gustTold > 60_000) { gustTold = performance.now(); ctx.toast('A gust is coming down off the peaks. Hold on!', 'warn'); }
+  }));
+  offs.push(game.bus.on('thin', (e) => {
+    if (e.phase === 'creak' && performance.now() - creakTold > 20_000) { creakTold = performance.now(); ctx.toast('The thin ice creaks under you. Keep moving!', 'warn'); }
+    if (e.phase === 'break') ctx.toast('The thin ice gave way. Do not stand still over a spring.', 'warn');
+  }));
 
 
   function placeMarker(m: Marker, heading: number, px: number, pz: number, b?: number, leaves = b !== undefined): void {
@@ -210,14 +223,26 @@ export function createHud(ctx: Ctx) {
       }
     }
 
+    // the lake: where its cabin is, what lies in the middle
+    const L = game.lakeDef();
+    if (L.id !== lakeShown) {
+      lakeShown = L.id;
+      cabinMk.x = L.shore.x; cabinMk.z = L.shore.z;
+      hullLabel.textContent = L.centre.label;
+      shipMk.el.querySelector('.mk-flag')?.replaceChildren(icon(L.centre.model === 'plane' ? 'plane' : L.centre.model === 'whale' ? 'whale' : 'ship'));
+      hullShown = -1; headingShown = NaN;
+    }
     // hull
     if (st.hullFreed !== hullShown) {
       hullShown = st.hullFreed;
+      const locks = L.centre.locks;
       toggle(hull, 'hidden', hullShown <= 0);
-      hullFill.style.transform = `scaleX(${Math.min(1, hullShown / SHIP.locks).toFixed(3)})`;
-      hullNum.textContent = `${hullShown}/${SHIP.locks}`;
-      hull.setAttribute('aria-label', `Hull freed ${hullShown} of ${SHIP.locks}`);
+      hullFill.style.transform = `scaleX(${Math.min(1, hullShown / locks).toFixed(3)})`;
+      hullNum.textContent = `${hullShown}/${locks}`;
+      hull.setAttribute('aria-label', `${L.centre.label} freed ${hullShown} of ${locks}`);
     }
+    const trip = onFirstTrip(st);
+    if (trip !== tripOn) { tripOn = trip; toggle(ctx.root, 'trip', trip); }
 
     // tool
     if (p.tool !== toolShown) {
@@ -266,7 +291,12 @@ export function createHud(ctx: Ctx) {
     goalT -= dt;
     if (goalT <= 0) {
       goalT = 0.2;
-      const g = currentGoal(st, ctx.touchSeen);
+      const g = game.goal(ctx.touchSeen);
+      const at = g?.at ?? null;
+      if (!!at !== guideMk.on || (at && (at.x !== guideMk.x || at.z !== guideMk.z))) {
+        guideMk.on = !!at; if (at) { guideMk.x = at.x; guideMk.z = at.z; }
+        headingShown = NaN;
+      }
       const key = g ? g.key : '';
       if (key !== goalKey) {
         const first = goalKey === '';
@@ -317,8 +347,8 @@ export function createHud(ctx: Ctx) {
       }
     }
 
-    // time of day
-    const t = ((st.lake.time % 1) + 1) % 1;
+    // time of day (as the sky shows it: the bay's nights are long)
+    const t = skyTime(L, st.lake.time);
     const tq = Math.round(t * 400);
     if (tq !== skyShown) {
       skyShown = tq;
@@ -367,6 +397,7 @@ export function createHud(ctx: Ctx) {
       placeMarker(cabinMk, hd, b.x, b.z);
       placeMarker(shipMk, hd, b.x, b.z);
       placeMarker(starMk, hd, b.x, b.z);
+      placeMarker(guideMk, hd, b.x, b.z);
       for (const m of [cabinMk, shipMk]) {
         const under = starMk.on && Math.abs(m.shownX - starMk.shownX) < 34;
         if (under !== m.under) { m.under = under; m.el.classList.toggle('under', under); }
@@ -377,7 +408,8 @@ export function createHud(ctx: Ctx) {
     distT -= dt;
     if (distT <= 0) {
       distT = 0.25;
-      setText(cabinMk.dist!, metres(Math.hypot(SHORE.x - b.x, SHORE.z - b.z)));
+      setText(cabinMk.dist!, metres(Math.hypot(cabinMk.x - b.x, cabinMk.z - b.z)));
+      if (guideMk.on) setText(guideMk.dist!, metres(Math.hypot(guideMk.x - b.x, guideMk.z - b.z)));
       setText(shipMk.dist!, metres(Math.hypot(b.x, b.z)));
       if (st.star) setText(starMk.dist!, metres(Math.hypot(st.star.x - b.x, st.star.z - b.z)));
     }

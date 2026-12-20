@@ -1,16 +1,23 @@
 {
   "title": "Thaw",
   "slug": "thaw",
-  "description": "Skate across a huge frozen lake. Sweep the snow away, look into the ice, cut out blocks and whatever is frozen in them, and haul it all to the buyer on your sled. Better tools reach deeper ice, crews and machines keep working while you skate, and deep in the middle a ship is waiting to be freed. Alone or with up to four players on one lake.",
-  "description_de": "Fahr mit Schlittschuhen über einen riesigen gefrorenen See. Wisch den Schnee weg, schau ins Eis, schneide Blöcke und alles, was darin eingefroren ist, heraus und bring es auf deinem Schlitten zum Händler. Bessere Werkzeuge kommen tiefer ins Eis, Mannschaften und Maschinen arbeiten weiter, während du fährst, und tief in der Mitte wartet ein Schiff darauf, befreit zu werden. Allein oder mit bis zu vier Spielern auf einem See.",
+  "description": "Skate across a huge frozen lake. Sweep the snow away, look into the ice, cut out blocks and whatever is frozen in them, and haul it all to the buyer on your sled. Better tools reach deeper ice and open new lakes: a deep mountain tarn and a bay of the northern sea. Crews and machines keep working while you skate, and in the middle of every lake something is waiting to be freed. Alone or with up to four players.",
+  "description_de": "Fahr mit Schlittschuhen über einen riesigen gefrorenen See. Wisch den Schnee weg, schau ins Eis, schneide Blöcke und alles, was darin eingefroren ist, heraus und bring es auf deinem Schlitten zum Händler. Bessere Werkzeuge kommen tiefer ins Eis und öffnen neue Seen: einen tiefen Bergsee und eine Bucht am Nordmeer. Mannschaften und Maschinen arbeiten weiter, während du fährst, und in der Mitte jedes Sees wartet etwas darauf, befreit zu werden. Allein oder mit bis zu vier Spielern.",
   "controls": "Keyboard: W A S D or arrow keys to skate, Shift to drift, Space to jump, E to use your tool. Touch: stick to skate, buttons to drift, jump and cut.",
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "1.1.2",
-  "update_title": "Scroll the cabin and the menus on your phone",
+  "version": "2.0",
+  "update_title": "Two new lakes, and a guided first trip",
   "notes": [
-    "Fixed: on phones, the buyer's cabin, the journal and other long windows ran off the bottom of the screen and could not be scrolled"
+    "New lake: High Tarn, a small, deep mountain lake of clear blue ice. It opens when you buy the hand saw.",
+    "New lake: Whalebone Bay, on the northern sea. Salty ice, long nights, leads of open water that drift across the bay. It opens with the ice auger.",
+    "Each new lake has its own finds to take out of the ice, its own story in six pages, and something big frozen in the middle to free: a mail plane and an old whale.",
+    "Watch out on the new lakes: gusts come down off the mountains, the ice over warm springs is thin, and the leads in the bay move.",
+    "A new start: the first trip now shows you step by step how to sweep, look into the ice, cut, haul and sell, and the buyer adds a welcome to your first load.",
+    "The cabin and the menu have a list of the lakes. Travel from the cabin; your coins and gear come with you, and each lake keeps its own crews.",
+    "Six new achievements and three new high-score lists: the fastest thaw on each new lake and the most kinds of finds.",
+    "When you play together, the host picks the lake and everyone in the room comes along."
   ],
   "score_order": "high",
   "score_format": "points",
@@ -19,9 +26,9 @@
   "join_param": "room",
   "cover_image": "toki/cover.jpg",
   "screenshots": [
-    "toki/shot-day.jpg",
-    "toki/shot-ice.jpg",
-    "toki/shot-night.jpg",
+    "toki/shot-tarn.jpg",
+    "toki/shot-bay.jpg",
+    "toki/shot-start.jpg",
     "toki/shot-play.jpg"
   ],
   "folder": "dist",
@@ -42,6 +49,27 @@
       "id": "best-combo",
       "name": "Best trick combo",
       "name_de": "Beste Trick-Kombo",
+      "score_order": "high",
+      "score_format": "points"
+    },
+    {
+      "id": "thaw-time-tarn",
+      "name": "Fastest thaw: High Tarn",
+      "name_de": "Schnellstes Auftauen: High Tarn",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "thaw-time-bay",
+      "name": "Fastest thaw: Whalebone Bay",
+      "name_de": "Schnellstes Auftauen: Whalebone Bay",
+      "score_order": "low",
+      "score_format": "time"
+    },
+    {
+      "id": "catalogue",
+      "name": "Kinds of finds",
+      "name_de": "Arten von Funden",
       "score_order": "high",
       "score_format": "points"
     }
@@ -238,6 +266,54 @@
       "description": "Free the ship.",
       "description_de": "Befreie das Schiff.",
       "icon": "🌸"
+    },
+    {
+      "id": "tarn-open",
+      "name": "Thin air",
+      "name_de": "Dünne Luft",
+      "description": "Skate on High Tarn, the mountain lake.",
+      "description_de": "Fahr auf High Tarn, dem Bergsee.",
+      "icon": "🏔️"
+    },
+    {
+      "id": "bay-open",
+      "name": "Salt in the air",
+      "name_de": "Salz in der Luft",
+      "description": "Skate on Whalebone Bay, the bay of the northern sea.",
+      "description_de": "Fahr auf der Whalebone Bay, der Bucht am Nordmeer.",
+      "icon": "🌊"
+    },
+    {
+      "id": "bay-lead",
+      "name": "Over the lead",
+      "name_de": "Über die Rinne",
+      "description": "Jump across an open lead in Whalebone Bay.",
+      "description_de": "Spring über eine offene Rinne in der Whalebone Bay.",
+      "icon": "🦭"
+    },
+    {
+      "id": "tarn-pages",
+      "name": "Airmail",
+      "name_de": "Luftpost",
+      "description": "Find all six pages of the pilot’s notebook on High Tarn.",
+      "description_de": "Finde alle sechs Seiten des Flugbuchs auf High Tarn.",
+      "icon": "📓"
+    },
+    {
+      "id": "tarn-free",
+      "name": "Cleared for take-off",
+      "name_de": "Startfreigabe",
+      "description": "Free the Wren, the mail plane in the ice of High Tarn.",
+      "description_de": "Befreie die Wren, das Postflugzeug im Eis von High Tarn.",
+      "icon": "✈️"
+    },
+    {
+      "id": "bay-free",
+      "name": "Back to the sea",
+      "name_de": "Zurück ins Meer",
+      "description": "Free the Old Grey, the whale under the ice of Whalebone Bay.",
+      "description_de": "Befreie die Old Grey, den Wal unter dem Eis der Whalebone Bay.",
+      "icon": "🐋"
     }
   ]
 }

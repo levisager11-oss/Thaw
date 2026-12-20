@@ -1,9 +1,10 @@
 // The rules of the game: skating, sweeping, cutting, the sled, selling, upgrades, stations and co-op.
 // No drawing and no DOM here; everything the rest needs to know goes out through the bus.
 import {
-  AUTO, BLOCK_VALUE, BROOMS, CELL, DAY_LENGTH_S, FIND_BY_ID, GRID, LAKE_R, SHIP, SHORE, SKATE, SKATES, SLEDS,
+  AUTO, BLOCK_VALUE, BROOMS, CELL, DAY_LENGTH_S, FIND_BY_ID, GRID, SKATE, SKATES, SLEDS,
   STAR, STATIONS, TOOLS, TRICKS, stationCost as stationPrice,
 } from './config';
+import { skyTime } from './lakes';
 import type { LevelDef, StationKind, ToolDef, UpgradeKind } from './config';
 import { ORDER_SLOTS, deliver, makeOrder, nicePrice } from './orders';
 import type { Bus, CargoItem, GameState, InputState, NetAPI, NetMsg, PlayerBody, RemotePlayer, Station } from './types';
@@ -36,6 +37,11 @@ const COMBO_S = 4;                // tricks this close together chain
 const AHEAD = 1.7;                // a standing tool cuts this far in front of the skater
 const AIR_TIME = (2 * SKATE.jumpV) / SKATE.gravity;
 const PALETTE = [0xff7a59, 0x59c3ff, 0xffd166, 0x9b8cff, 0x6ee7a8, 0xff8fd0];
+/** The buyer's welcome: paid on top of the very first load a player sells. */
+export const WELCOME_BONUS = 80;
+// High Tarn's dangers
+const GUST = { everyS: 26, spreadS: 16, warnS: 2.6, blowS: 2.4, push: 8.5 };
+const THIN = { creakS: 0.7, breakS: 1.7, stillSpeed: 1.6 };
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 const fin = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
@@ -107,6 +113,9 @@ interface StationAux {
 
 export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI): Sim {
   const b = state.body;
+  const L = world.def, SHORE = L.shore, LAKE_R = L.r;
+  /** What a block of a zone is worth on this lake. */
+  const blockValue = (zone: number) => Math.max(1, Math.round(BLOCK_VALUE[clamp(zone | 0, 1, 5)] * L.blockMul));
   const hullCells = new Set<number>(world.hull.map((h) => h.cell));
   const aux = new Map<number, StationAux>();
   const remoteT = new Map<string, number>(); // seconds since each remote's last position
@@ -118,7 +127,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
   let sweepX = NaN, sweepZ = NaN;
   let strokes: number[] = [];
   let strokesT = 0, posT = 0;
-  let jumpBuf = 0, airT = 0, overWater = false, hopped = false;
+  let jumpBuf = 0, airT = 0, overWater = false, overLead = false, hopped = false;
   let pivot = 0; // radians still to turn after landing backwards (a quick pivot back into the direction of travel)
   let turnDir = 0, turnAccum = 0, carveT = -99, carveChain = 0, carvePay = 0;
   let combo = 0, comboT = 0, lastTrickT = -99;
@@ -132,12 +141,20 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
   let svx = 0, svz = 0; // the sled's own speed
   let wasNearShore = false;
   let starT = STAR.firstS;
+  let gustT = GUST.everyS * 0.6 + Math.random() * GUST.spreadS, gustDir = 0;
+  let thinT = 0, thinSpring = -1, thinTold = 0;
   state.hullFreed = state.lake.hull.length;
-  state.star = null;
+  state.star = null; state.gust = null; state.creak = 0;
+  world.leadT = state.lake.time;
 
   const coop = () => net.status === 'open';
   const authority = () => !coop() || net.isHost; // who opens cells for crews, machines and lamps
-  const send = (m: NetMsg) => { if (coop()) { try { net.send(m); } catch { /* the room went away */ } } };
+  const send = (m: NetMsg) => {
+    if (!coop()) return;
+    // changes to the lake say which lake they were made on
+    if (m.k === 'cut' || m.k === 'sweep' || m.k === 'hull' || m.k === 'station' || m.k === 'finale') m.w = world.seed;
+    try { net.send(m); } catch { /* the room went away */ }
+  };
   const me = () => net.id ?? 'me';
   const toolDef = () => TOOLS[clamp(state.player.tool, 0, TOOLS.length - 1)];
   const capacity = () => SLEDS[clamp(state.player.sled, 0, SLEDS.length - 1)].value;
@@ -148,7 +165,8 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     return base * (1 - SKATE.sledDrag * load) * (1 + 0.03 * b.flow);
   }
 
-  function phaseOf(t: number): 'dawn' | 'day' | 'dusk' | 'night' {
+  function phaseOf(t0: number): 'dawn' | 'day' | 'dusk' | 'night' {
+    const t = skyTime(L, t0);
     return t >= 0.95 || t < 0.05 ? 'dawn' : t < 0.45 ? 'day' : t < 0.55 ? 'dusk' : 'night';
   }
 
@@ -200,7 +218,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
         if (x2 < 0 || z2 < 0 || x2 >= GRID || z2 >= GRID) continue;
         const i = z2 * GRID + x2;
         if (world.cut[i] === CUT_WATER || world.cut[i] === CUT_OPEN) continue;
-        if (!world.inLake(world.cellX(i), world.cellZ(i), 6)) continue;
+        if (!world.inLake(world.cellX(i), world.cellZ(i), 6) || world.isWater(world.cellX(i), world.cellZ(i))) continue;
         const d = (world.cellX(i) - x) ** 2 + (world.cellZ(i) - z) ** 2;
         if (d < bestD) { bestD = d; best = i; }
       }
@@ -217,7 +235,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
 
   function takeOff(auto: boolean): void {
     b.vy = SKATE.jumpV; b.airborne = true; b.y = 0.001; b.spin = 0; pivot = 0;
-    airT = 0; overWater = false; hopped = auto; jumpBuf = 0;
+    airT = 0; overWater = false; overLead = false; hopped = auto; jumpBuf = 0;
     bus.emit('jump', {});
   }
 
@@ -230,7 +248,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       clean = d < CLEAN || Math.PI - d < CLEAN;
     }
     const spin = b.spin, air = airT;
-    bus.emit('land', { clean, spin, air });
+    bus.emit('land', { clean, spin, air, lead: overLead });
     if (!clean) {
       b.vx *= 0.5; b.vz *= 0.5; b.flow = 0; combo = 0;
     } else if (state.mode === 'play') {
@@ -278,7 +296,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       airT += dt;
       state.player.stats.airtime += dt;
       b.x += b.vx * dt; b.z += b.vz * dt;
-      if (world.isWater(b.x, b.z)) overWater = true; else { lastSolidX = b.x; lastSolidZ = b.z; }
+      if (world.isWater(b.x, b.z)) { overWater = true; if (world.leads.length && world.inLead(b.x, b.z)) overLead = true; } else { lastSolidX = b.x; lastSolidZ = b.z; }
       if (b.y <= 0 && b.vy < 0) land();
     } else {
       // --- steering ---
@@ -532,7 +550,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
           if (clock - tooDeepT > 3) { tooDeepT = clock; bus.emit('tooDeep', { need: 4 }); }
           continue;
         }
-        cargo.push({ kind: 'block', id: 'ancient', value: SHIP.lockValue, slots: 1, zone: 5 });
+        cargo.push({ kind: 'block', id: 'ancient', value: L.centre.lockValue, slots: 1, zone: 5 });
         state.player.stats.blocks++;
         bus.emit('blockLoaded', { zone: 5 });
         done.push(i); zoneOut = 5;
@@ -556,7 +574,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
         freeFind(id, me()); freedIds.push(id);
       }
       if (slotsUsed(cargo) < cap) {
-        cargo.push({ kind: 'block', id: 'ice', value: BLOCK_VALUE[z], slots: 1, zone: z });
+        cargo.push({ kind: 'block', id: 'ice', value: blockValue(z), slots: 1, zone: z });
         state.player.stats.blocks++;
         bus.emit('blockLoaded', { zone: z });
       }
@@ -588,7 +606,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       cells = cutTargetCells(world, b, state.player.tool).filter((i) => world.canCut(i));
       if (!b.cutting) { b.cutting = true; bus.emit('cutStart', { tool: state.player.tool }); }
       b.cutCell = cells.length ? cells[0] : -1;
-      if (b.speed <= SKATE.cutSpeed + 0.6) b.cutProgress = Math.min(1, b.cutProgress + dt / T.time);
+      if (b.speed <= SKATE.cutSpeed + 0.6) b.cutProgress = Math.min(1, b.cutProgress + dt / (T.time * L.cutMul));
       if (b.cutProgress >= 1 && cells.length) { b.cutProgress = 0; doCut(cells); }
       return;
     }
@@ -605,7 +623,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     if (!cells.length) { stopCut(); return; }
     if (!b.cutting) { b.cutting = true; bus.emit('cutStart', { tool: state.player.tool }); }
     b.cutCell = cells[0];
-    if (b.speed < 2.5) b.cutProgress += dt / T.time;
+    if (b.speed < 2.5) b.cutProgress += dt / (T.time * L.cutMul);
     if (b.cutProgress >= 1) {
       b.cutProgress = 0; lockedCell = -1;
       doCut(cells);
@@ -627,11 +645,15 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     const filled = deliver(state.player.orders, cargo);
     for (const o of filled) bonus += o.reward;
     cargo.length = 0;
+    // the very first load: the buyer adds a welcome, enough for the hand saw after the first trip
+    const welcome = state.player.stats.sold <= 0 && total > 0 ? WELCOME_BONUS : 0;
     state.player.stats.sold += total;
     earn(total, 'sell', SHORE.x, SHORE.z, true);
     if (bonus > 0) { earn(bonus, 'order', SHORE.x, SHORE.z, true); state.player.stats.orders += filled.length; }
-    bus.emit('sell', { total, blocks, finds, bonus });
-    bus.emit('coins', { amount: total + bonus, reason: 'sell', x: SHORE.x, z: SHORE.z });
+    if (welcome > 0) earn(welcome, 'gift', SHORE.x, SHORE.z, true);
+    bus.emit('sell', welcome ? { total, blocks, finds, bonus: bonus + welcome, welcome } : { total, blocks, finds, bonus });
+    bus.emit('coins', { amount: total + bonus + welcome, reason: 'sell', x: SHORE.x, z: SHORE.z });
+    if (welcome > 0) bus.emit('toast', { text: `First load! The buyer adds a welcome of ${welcome} coins.`, kind: 'good' });
     for (const o of filled) bus.emit('orderDone', { order: o });
     refillOrders(false);
   }
@@ -658,11 +680,11 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     let changed = false;
     p.orders = p.orders.filter((o) => {
       const keep = o.have < o.need && !(fresh && o.have === 0)
-        && (o.kind === 'block' ? o.zone <= reach : o.need - o.have <= (left.get(o.id) ?? 0));
+        && (o.kind === 'block' ? o.zone <= reach && o.zone >= L.minZone : o.need - o.have <= (left.get(o.id) ?? 0));
       if (!keep) changed = true;
       return keep;
     });
-    const w = { reach, sled: capacity(), left: (id: string) => left.get(id) ?? 0 };
+    const w = { reach, minZone: L.minZone, sled: capacity(), left: (id: string) => left.get(id) ?? 0 };
     for (let guard = 0; p.orders.length < ORDER_SLOTS && guard < 12; guard++) {
       const o = makeOrder(w, p.orders);
       if (o) p.orders.push(o);
@@ -742,7 +764,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
   }
 
   function crewValue(x: number, z: number): number {
-    return BLOCK_VALUE[Math.min(toolDef().reach, world.zoneAt(x, z) || 1)] * AUTO.crewHaulShare;
+    return blockValue(Math.min(toolDef().reach, world.zoneAt(x, z) || 1)) * AUTO.crewHaulShare;
   }
 
   function stepStations(dt: number): void {
@@ -760,7 +782,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
             const i = freeCellNear(s, STATIONS.crew.radius);
             if (i < 0) continue; // nothing solid in reach: they wait for the ice to grow back
             const zone = world.zoneAt(world.cellX(i), world.cellZ(i)) || 1;
-            value = BLOCK_VALUE[Math.min(reach, zone)] * AUTO.crewHaulShare;
+            value = blockValue(Math.min(reach, zone)) * AUTO.crewHaulShare;
             world.openCell(i);
             bus.emit('cutDone', { tool: -1, cells: [i], zone, by: 'crew' });
             send({ k: 'cut', cells: [i], reach: 0, freed: [], by: 'crew' });
@@ -780,7 +802,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
         if (s.timer >= AUTO.machineCutS) {
           s.timer -= AUTO.machineCutS;
           if (host) machineCut(s, a, Math.min(5, reach + 1));
-          else s.pile.push({ kind: 'block', id: 'ice', value: BLOCK_VALUE[Math.min(Math.min(5, reach + 1), world.zoneAt(s.x, s.z) || 1)], slots: 1, zone: world.zoneAt(s.x, s.z) || 1 });
+          else s.pile.push({ kind: 'block', id: 'ice', value: blockValue(Math.min(Math.min(5, reach + 1), world.zoneAt(s.x, s.z) || 1)), slots: 1, zone: world.zoneAt(s.x, s.z) || 1 });
         }
         if (s.pile.length && state.mode === 'play' && Math.hypot(s.x - b.x, s.z - b.z) < 7) {
           const cap = capacity(), cargo = state.player.cargo;
@@ -803,10 +825,10 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
             const ang = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * (STATIONS.lamp.radius - 4);
             sweepAt(s.x + Math.cos(ang) * r, s.z + Math.sin(ang) * r, 5.5, true);
           }
-          if (Math.hypot(s.x, s.z) < 60 && state.mode === 'play') {
+          if (Math.hypot(s.x, s.z) < L.centre.length / 2 + 29 && state.mode === 'play') {
             if (state.player.tool >= 4) {
               a.thawT += dt;
-              if (a.thawT >= SHIP.lampThawS) {
+              if (a.thawT >= L.centre.lampThawS) {
                 a.thawT = 0;
                 let best = -1, bestD = Infinity;
                 for (let k = 0; k < world.hull.length; k++) {
@@ -819,7 +841,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
               }
             } else if (clock - lampHintT > 600) {
               lampHintT = clock;
-              bus.emit('toast', { text: 'A heat lamp by the ship needs the hot-water drill to thaw the hull.', kind: 'info' });
+              bus.emit('toast', { text: `A heat lamp next to ${L.centre.name} needs the hot-water drill to thaw the ancient ice.`, kind: 'info' });
             }
           }
         }
@@ -855,7 +877,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       if (o.type !== 'logpage') s.pile.push(findItem(id));
       freeFind(id, 'machine'); freedIds.push(id);
     }
-    s.pile.push({ kind: 'block', id: 'ice', value: BLOCK_VALUE[z], slots: 1, zone: z });
+    s.pile.push({ kind: 'block', id: 'ice', value: blockValue(z), slots: 1, zone: z });
     world.openCell(cell);
     bus.emit('cutDone', { tool: -1, cells: [cell], zone: z, by: 'machine' });
     send({ k: 'cut', cells: [cell], reach, freed: freedIds, by: 'machine' });
@@ -889,6 +911,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
 
   function onNet(from: string, msg: NetMsg): void {
     if (!msg || typeof msg !== 'object' || typeof from !== 'string') return;
+    if ('w' in msg && typeof msg.w === 'number' && msg.w !== world.seed) return;   // made on another lake
     switch (msg.k) {
       case 'pos': {
         const fresh = !state.remotes.has(from);
@@ -995,9 +1018,68 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     if (strokesT >= 0.3 && strokes.length) { strokesT = 0; send({ k: 'sweep', p: strokes }); strokes = []; }
   }
 
+  // ---------- dangers of the other lakes ----------
+  /** High Tarn: now and then a gust comes down off the peaks and pushes the skater (and the sled) along. */
+  function stepGust(dt: number): void {
+    const g = state.gust;
+    if (!g) {
+      gustT -= dt;
+      if (gustT > 0) return;
+      // mostly down the valley from the north, now and then from a side
+      gustDir = Math.PI + (Math.random() - 0.5) * 1.6;
+      state.gust = { phase: 'warn', dir: gustDir, t: GUST.warnS };
+      bus.emit('gust', { phase: 'warn', dir: gustDir });
+      return;
+    }
+    g.t -= dt;
+    if (g.phase === 'warn') {
+      if (g.t <= 0) { g.phase = 'blow'; g.t = GUST.blowS; bus.emit('gust', { phase: 'blow', dir: g.dir }); }
+      return;
+    }
+    // blowing: strongest in the middle of the gust, stronger on someone in the air
+    const k = Math.sin(Math.PI * clamp(1 - g.t / GUST.blowS, 0, 1)) * GUST.push * (b.airborne ? 1.5 : 1) * (b.inWaterT > 0 ? 0 : 1);
+    b.vx += Math.sin(g.dir) * k * dt; b.vz -= Math.cos(g.dir) * k * dt;
+    if (g.t <= 0) {
+      state.gust = null;
+      gustT = GUST.everyS + Math.random() * GUST.spreadS;
+      bus.emit('gust', { phase: 'calm', dir: g.dir });
+    }
+  }
+
+  /** High Tarn: the ice over a spring is thin. Skating over it is fine; standing still on it is not. */
+  function stepThin(dt: number): void {
+    const k = b.airborne || b.inWaterT > 0 ? -1 : world.springAt(b.x, b.z);
+    if (k < 0 || b.speed > THIN.stillSpeed) {
+      thinT = Math.max(0, thinT - dt * 2);
+      if (k < 0) { thinSpring = -1; thinTold = 0; }
+      state.creak = clamp(thinT / THIN.breakS, 0, 1);
+      return;
+    }
+    if (k !== thinSpring) { thinSpring = k; thinTold = 0; }
+    thinT += dt;
+    state.creak = clamp(thinT / THIN.breakS, 0, 1);
+    if (thinT >= THIN.creakS && !thinTold) { thinTold = 1; bus.emit('thin', { phase: 'creak' }); }
+    if (thinT < THIN.breakS) return;
+    // it gives way: a cold swim, and out again at the edge of the spring
+    const s = world.springs[k];
+    thinT = 0; thinTold = 0; state.creak = 0;
+    const a = Math.atan2(b.z - s.z, b.x - s.x) || 0.001;
+    b.x = s.x + Math.cos(a) * (s.r + 2.5); b.z = s.z + Math.sin(a) * (s.r + 2.5);
+    b.vx = Math.cos(a) * 2; b.vz = Math.sin(a) * 2;
+    lastSolidX = b.x; lastSolidZ = b.z;
+    b.inWaterT = 1.4; b.flow = 0; combo = 0;
+    if (b.cutting) stopCut();
+    bus.emit('splash', {});
+    bus.emit('thin', { phase: 'break' });
+  }
+
+  function stepDangers(dt: number): void {
+    if (L.danger === 'gusts') { stepGust(dt); stepThin(dt); }
+  }
+
   // ---------- falling stars ----------
   /** What a caught star pays with the tool the player has. */
-  function starPrize(): number { return nicePrice(STAR.blocks * BLOCK_VALUE[toolDef().reach]); }
+  function starPrize(): number { return nicePrice(STAR.blocks * blockValue(toolDef().reach)); }
 
   function stepStar(dt: number): void {
     const s = state.star;
@@ -1014,14 +1096,15 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       return;
     }
     // only at night, and not before the first load is sold: the first minutes have enough going on
-    const t = state.lake.time;
+    const t = skyTime(L, state.lake.time);
     if (t < 0.56 || t > 0.93 || state.player.stats.sold <= 0) return;
     starT -= dt;
     if (starT > 0) return;
     for (let tries = 0; tries < 24; tries++) {
       const a = Math.random() * Math.PI * 2, d = STAR.nearM + Math.random() * (STAR.farM - STAR.nearM);
       const x = b.x + Math.cos(a) * d, z = b.z + Math.sin(a) * d;
-      if (!world.inLake(x, z, 30) || Math.hypot(x, z) < 80 || Math.hypot(x - SHORE.x, z - SHORE.z) < 50 || world.isWater(x, z)) continue;
+      if (!world.inLake(x, z, 30) || Math.hypot(x, z) < L.centre.length / 2 + 49 || Math.hypot(x - SHORE.x, z - SHORE.z) < 50 || world.isWater(x, z)) continue;
+      if (world.springAt(x, z, 4) >= 0) continue;
       // a little longer for a star that fell far away
       state.star = { x, z, age: 0, life: STAR.lifeS + d / 8 };
       starT = STAR.everyS + Math.random() * STAR.spreadS;
@@ -1043,6 +1126,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
     const lake = state.lake;
     lake.time = (lake.time + dt / DAY_LENGTH_S) % 1;
     if (!Number.isFinite(lake.time)) lake.time = 0.1;
+    world.leadT = lake.time;
     const p = phaseOf(lake.time);
     if (p !== phase) { phase = p; bus.emit('dayPhase', { phase: p }); }
 
@@ -1058,6 +1142,8 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
 
     if (state.mode === 'intro') { b.speed = 0; stepShoreQuiet(); stepNet(dt); return; }
 
+    if (state.mode === 'play') stepDangers(dt);
+    else if (state.gust) state.gust = null;
     stepBody(dt, steer, throttle, drift, action, jump);
     if (state.mode === 'finale' && !b.airborne) { const k = Math.exp(-1.3 * dt); b.vx *= k; b.vz *= k; }
     stepSled(dt);
@@ -1079,7 +1165,7 @@ export function createSim(state: GameState, world: World, bus: Bus, net: NetAPI)
       if (z && z !== state.zone) { state.zone = z; bus.emit('zone', { zone: z }); }
 
       // the lake talks: booms and long cracks, more of them over the deep ice
-      crackT -= dt * (state.zone >= 4 ? 1.7 : 1);
+      crackT -= dt * (state.zone >= 4 ? 1.7 : 1) * (L.danger === 'leads' ? 1.6 : 1);
       if (crackT <= 0) {
         crackT = 18 + Math.random() * 27;
         const a = Math.random() * Math.PI * 2, r = 30 + Math.random() * 170;

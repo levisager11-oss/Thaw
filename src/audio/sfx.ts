@@ -273,6 +273,25 @@ export function createSfx(kit: Kit, music: Music, loops: Loops, state: SfxState)
       crack(e.big);
     },
 
+    // ---------- High Tarn ----------
+    gust(e) {
+      if (e.phase === 'warn') {
+        // a rising howl from the peaks, far off
+        kit.noise({ buf: 'pink', type: 'bandpass', f: 380, f1: 900, q: 1.2, dur: 2.8, a: 2.2, g: 0.16, pan: rand(-0.5, 0.5), send: 0.7 });
+      } else if (e.phase === 'blow') {
+        // then it is here: a roar of wind and driven snow
+        kit.noise({ buf: 'pink', type: 'lowpass', f: 900, f1: 420, dur: 2.6, a: 0.25, g: 0.34, send: 0.4, must: true });
+        kit.noise({ type: 'highpass', f: 4200, dur: 2.2, a: 0.4, g: 0.06, pan: rand(-0.6, 0.6), send: 0.5 });
+      }
+    },
+    thin(e) {
+      if (e.phase === 'creak') {
+        // thin ice talks: short dry ticks and a low groan under the skates
+        for (let i = 0; i < 4; i++) kit.noise({ t: i * 0.09 + rand(0, 0.04), type: 'bandpass', f: rand(1800, 3200), q: 4, dur: 0.03, g: 0.1, pan: rand(-0.3, 0.3), send: 0.3 });
+        kit.tone({ f: 120, f1: 70, dur: 0.7, a: 0.05, g: 0.12, send: 0.3 });
+      } else crack(true, 0.7);
+    },
+
     // ---------- the ending ----------
     finale(e) {
       state.finale = e.stage;

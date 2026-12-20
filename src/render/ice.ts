@@ -6,6 +6,8 @@ import { SKY_GLSL, type SkyUniforms } from './sky';
 
 export const MAX_SHADOWS = 6;
 export const MAX_LAMPS = 10;
+export const MAX_SPRINGS = 9;
+export const MAX_LEADS = 4;
 
 export interface IceQuality { crackSteps: number; bubbleSteps: number; auroraSteps: number; reflection: boolean; caustics: boolean }
 
@@ -38,6 +40,15 @@ export function makeIceUniforms(sky: SkyUniforms) {
     uPing: { value: new THREE.Vector4(0, 0, 0, 0) },     // x, z, radius, strength
     uCrackR: { value: 0 }, uCrackGlow: { value: 0 }, uGap: { value: 0 }, uMelt: { value: 0 }, uSpring: { value: 0 },
     uDay: { value: 1 },
+    // the lake's own look (lakes.ts): a tint for the ice, how clear it is, salt
+    uLook: { value: new THREE.Vector4(1, 1, 1, 0) },
+    uSalt: { value: 0 },
+    // High Tarn's springs (x, z, radius) and the bay's leads (from x, z to x, z; widths in uLeadW)
+    uSprings: { value: Array.from({ length: MAX_SPRINGS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uLeads: { value: Array.from({ length: MAX_LEADS }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uLeadW: { value: new THREE.Vector4(0, 0, 0, 0) },
+    // the first trip's glowing spot: x, z, radius, strength
+    uGuide: { value: new THREE.Vector4(0, 0, 0, 0) },
   };
 }
 export type IceUniforms = ReturnType<typeof makeIceUniforms>;
@@ -64,6 +75,10 @@ uniform vec4 uShadows[${MAX_SHADOWS}];
 uniform vec4 uLamps[${MAX_LAMPS}];
 uniform vec4 uTarget, uPing;
 uniform float uCrackR, uCrackGlow, uGap, uMelt, uSpring, uDay;
+uniform vec4 uLook, uLeadW, uGuide;
+uniform float uSalt;
+uniform vec4 uSprings[${MAX_SPRINGS}];
+uniform vec4 uLeads[${MAX_LEADS}];
 
 const float WORLD = ${WORLD.toFixed(1)};
 const float GRIDN = ${GRID.toFixed(1)};
@@ -150,17 +165,44 @@ void main() {
     if (dx < reach.x && !isOpen(cutState(cellI + vec2(sx, 0.0)))) { wall = 1.0; wallH = dx / reach.x; }
     if (dz < reach.y && !isOpen(cutState(cellI + vec2(0.0, sz)))) { float h = dz / reach.y; if (wall < 0.5 || h < wallH) wallH = h; wall = 1.0; }
   }
-  float water = max(hole && wall < 0.5 ? 1.0 : 0.0, gapWater);
+  // the bay's leads: long cracks of open water, pointed at both ends, with slush along their lips
+  float leadWater = 0.0, leadLip = 0.0;
+  for (int i = 0; i < ${MAX_LEADS}; i++) {
+    float lw = uLeadW[i];
+    if (lw <= 0.0) continue;
+    vec2 la = uLeads[i].xy, lb = uLeads[i].zw;
+    vec2 ba = lb - la;
+    float h = clamp(dot(P - la, ba) / dot(ba, ba), 0.0, 1.0);
+    float e = 2.0 * h - 1.0;
+    float lhalf = lw * 0.5 * (1.0 - e * e * e * e);
+    float dd = length(P - la - ba * h);
+    float jag = (nB.r - 0.5) * 0.5;
+    leadWater = max(leadWater, 1.0 - smoothstep(lhalf - 0.15, lhalf + 0.1, dd + jag));
+    leadLip = max(leadLip, (1.0 - smoothstep(lhalf, lhalf + 1.4, dd + jag)) * step(0.02, lhalf));
+  }
+  leadLip *= 1.0 - leadWater;
+  float water = max(max(hole && wall < 0.5 ? 1.0 : 0.0, gapWater), leadWater);
 
   // ---------- inside the ice ----------
   vec3 Vr = refract(V, vec3(0.0, 1.0, 0.0), 0.763);
   vec2 par = Vr.xz / max(-Vr.y, 0.3);
-  float clear = smoothstep(0.0, 0.85, d01);                 // 0 milky shore ice, 1 black ice over the ship
+  float clear = clamp(smoothstep(0.0, 0.85, d01) + uLook.w * (1.0 - smoothstep(0.55, 0.95, d01)), 0.0, 1.0);   // 0 milky shore ice, 1 black ice over the ship
   float feat = young ? 0.1 : 1.0;                            // young ice is clear and flawless
-  vec3 hazeAlb = mix(vec3(0.075, 0.145, 0.185), vec3(0.005, 0.022, 0.036), clear);
+  vec3 hazeAlb = mix(vec3(0.075, 0.145, 0.185), vec3(0.005, 0.022, 0.036), clear) * uLook.rgb;
   // the ancient ice around the ship holds a faint blue light of its own
   hazeAlb += vec3(0.004, 0.02, 0.036) * smoothstep(0.74, 0.95, d01);
   hazeAlb = mix(hazeAlb, vec3(0.02, 0.07, 0.10), young ? 0.7 : 0.0);
+  // thin ice over a spring: dark water just under it, rings of tiny bubbles, a frosted rim
+  float thin = 0.0, thinRing = 0.0;
+  for (int i = 0; i < ${MAX_SPRINGS}; i++) {
+    vec4 sp = uSprings[i];
+    if (sp.z <= 0.0) continue;
+    float dd = length(P - sp.xy);
+    thin = max(thin, 1.0 - smoothstep(sp.z - 1.2, sp.z + 0.4, dd));
+    thinRing = max(thinRing, exp(-(dd - sp.z) * (dd - sp.z) * 1.5) + (1.0 - smoothstep(sp.z - 1.0, sp.z, dd)) * smoothstep(0.86, 1.0, sin(dd * 2.6 - uTime * 0.7)) * 0.6);
+  }
+  hazeAlb = mix(hazeAlb, vec3(0.001, 0.008, 0.016), thin);
+  clear = max(clear, thin);
   float caust = 0.0;
 #ifdef CAUSTICS
   float c1 = textureGrad(uNoise, P * 0.06 + vec2(uTime * 0.011, uTime * 0.007), dPx * 0.06, dPy * 0.06).r;
@@ -204,6 +246,15 @@ void main() {
   ice += white * (ck0.r * 0.55 + ck0.g * 0.2 + ck0.b * 0.012) * feat;   // the cracks where they meet the surface
   ice += white * bigCrack * 0.22;
   ice = mix(ice, white * 0.32, b0.a * 0.12 * feat);                     // frost and scratches on top
+  ice += white * thinRing * 0.32;
+  if (uSalt > 0.0) {
+    // sea ice: pale brine channels, and the seams where floes froze together in ridges
+    float brine = smoothstep(0.035, 0.0, abs(nA.b - 0.5)) * 0.5 + smoothstep(0.02, 0.0, abs(nB.g - 0.5)) * 0.25;
+    vec4 fs = textureGrad(uFloes, P / 95.0 + 0.37, dPx / 95.0, dPy / 95.0);
+    float seam = 1.0 - smoothstep(0.0, 0.045, fs.r);
+    ice = mix(ice, white * 0.8, clamp(brine * 0.4 + seam * 0.3, 0.0, 1.0) * uSalt * feat);
+  }
+  ice = mix(ice, white * 0.85, leadLip * 0.7);
   if (young) {
     // seams of the block that was cut here
     float seam = 1.0 - smoothstep(0.0, 0.05, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
@@ -336,6 +387,17 @@ void main() {
     float frame = smoothstep(1.06, 1.0, m) * smoothstep(0.86, 0.94, m);
     float fill = step(m, 1.0) * step((P.y - uTarget.y) / uTarget.z + 0.5, uTarget.w);
     col += vec3(0.55, 0.95, 1.0) * (frame * 1.3 + fill * 0.35) * (0.7 + 0.3 * sin(uTime * 9.0));
+  }
+  if (uGuide.w > 0.0) {
+    // where the first trip leads: a soft glow and a ring that keeps rising out of it
+    float gd = length(P - uGuide.xy);
+    float pulse = fract(uTime * 0.45);
+    float gring = 1.0 - smoothstep(0.0, 0.7, abs(gd - uGuide.z * (0.35 + pulse * 0.9)));
+    float gedge = (1.0 - smoothstep(uGuide.z - 0.3, uGuide.z + 0.2, gd)) * smoothstep(uGuide.z - 1.6, uGuide.z - 0.9, gd);
+    float ga = uGuide.w * clamp(gring * (1.0 - pulse) * 0.95 + gedge + (1.0 - smoothstep(0.0, uGuide.z, gd)) * 0.28, 0.0, 1.0);
+    // a strong ice blue that shows on white snow by day, and glows by night
+    vec3 gcol = vec3(0.03, 0.42, 1.0) * (0.3 + 0.6 * uDay) + vec3(0.25, 0.8, 1.0) * (1.0 - uDay) * 0.9;
+    col = mix(col, gcol, ga);
   }
   if (uPing.w > 0.0) {
     float pd = length(P - uPing.xy);

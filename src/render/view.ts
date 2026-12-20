@@ -1,16 +1,19 @@
 // The game as you see it: the stage plus everything that lives on the lake, the camera and the effects.
 import * as THREE from 'three';
-import { BROOMS, CELL, FIND_BY_ID, LAKE_R, SHIP, SHORE, STAR, TRICKS, type Quality } from '../core/config';
+import { BROOMS, CELL, FIND_BY_ID, LAKE_R, STAR, TRICKS, type Quality } from '../core/config';
+import { skyTime, type LakeId } from '../core/lakes';
 import { cutTargetCells } from '../core/sim';
 import type { Bus, GameState, RemotePlayer, Station } from '../core/types';
 import type { World } from '../core/world';
 import { Flyers, Particles, Snowfall } from './fx';
 import { StarFx } from './star';
 import {
-  createCabin, createForest, createMountains, createRope, createShip, createShoreTerrain, createSkater, createSled,
-  createStationModel, findGeometry, findMaterial, iceBlockGeometry, iceBlockMaterial,
+  createCabin, createForest, createMountains, createPressureRidge, createRope, createShip, createShoreTerrain, createSkater, createSled,
+  createStationModel, findGeometry, findMaterial, iceBlockGeometry, iceBlockMaterial, setEnvLake,
   type EnvPart, type RopeModel, type ShipModel, type SkaterModel, type SledModel, type StationModel,
 } from './models';
+import { createPlane, createWhale, WHALE_BLOWHOLE } from './models/centre';
+import { MAX_LEADS } from './ice';
 import { Stage } from './stage';
 import { FrozenFinds } from './under';
 
@@ -22,7 +25,13 @@ export interface FinaleLook { crackR: number; glow: number; gap: number; melt: n
 export const WINTER: FinaleLook = { crackR: 0, glow: 0, gap: 0, melt: 0, spring: 0, rise: 0, frost: 1, sails: 0, shipGlow: 0, fade: 0 };
 export const SPRING: FinaleLook = { crackR: 900, glow: 0, gap: 1.05, melt: 1, spring: 1, rise: 1, frost: 0, sails: 1, shipGlow: 1, fade: 0 };
 
-const SHIP_SUNK = -15.5;
+/** How the mountains round each lake are scaled (x and z, y): close and tall round the tarn, low and far round the bay. */
+const MOUNTAINS: Record<LakeId, [number, number]> = { home: [1, 0.5], tarn: [0.5, 0.95], bay: [1.2, 0.22] };
+
+/** Free the GPU side of a model that is thrown away. */
+function disposeTree(o: THREE.Object3D): void {
+  o.traverse((c) => { const m = c as THREE.Mesh; if (m.geometry) m.geometry.dispose(); });
+}
 const FLOW_COLORS = [new THREE.Color(0.3, 0.85, 1.0), new THREE.Color(0.35, 0.6, 1.0), new THREE.Color(0.65, 0.45, 1.0), new THREE.Color(1.0, 0.45, 0.8), new THREE.Color(1.0, 0.75, 0.3)];
 
 interface Friend { model: SkaterModel; lx: number; lz: number; rx: number; rz: number; has: boolean }
@@ -36,9 +45,14 @@ export class GameView {
   private skater: SkaterModel; private sled: SledModel; private rope: RopeModel;
   private friends = new Map<string, Friend>();
   private finds: FrozenFinds;
-  private ship: ShipModel;
+  private ship!: ShipModel;     // whatever lies in the middle: the ship, the plane, the whale
   private env: EnvPart[] = [];
-  private cabin: EnvPart & { lightPos: THREE.Vector3 };
+  private envKind: LakeId | '' = '';
+  private cabin!: EnvPart & { lightPos: THREE.Vector3 };
+  /** Where the first trip leads (set by the game), or null. */
+  guide: { x: number; z: number } | null = null;
+  private guideA = 0; private guideX = 0; private guideZ = 0;
+  private spoutT = 4;
   private stations = new Map<number, { model: StationModel; s: Station }>();
   private particles = new Particles(); private snowfall: Snowfall; private flyers: Flyers;
   private star = new StarFx();
@@ -58,19 +72,7 @@ export class GameView {
     this.stage = new Stage(canvas, world, quality);
     const st = this.stage, scene = st.scene;
 
-    const terrain = createShoreTerrain(world.seed), mountains = createMountains(world.seed), forest = createForest(world.seed);
-    mountains.object.scale.y = 0.5;   // lower peaks leave room for the sky, which is the show at night
-    this.cabin = createCabin();
-    this.cabin.object.position.set(SHORE.x, 0, SHORE.z + 9);
-    this.env.push(terrain, mountains, forest, this.cabin);
-    for (const e of this.env) { scene.add(e.object); st.reflect(e.object); }
-
-    this.ship = createShip();
-    this.ship.group.rotation.y = -SHIP.heading;
-    this.rigging = this.ship.group.getObjectByName('ship-rigging') ?? null;
-    this.ship.group.position.y = SHIP_SUNK;
-    scene.add(this.ship.group);
-    st.reflect(this.ship.group); st.submerge(this.ship.group);
+    this.buildLake(world);
 
     this.finds = new FrozenFinds(world, findGeometry, findMaterial());
     scene.add(this.finds.group);
@@ -90,8 +92,37 @@ export class GameView {
     this.hook();
   }
 
+  /** The land, the cabin and what lies in the middle, for the kind of lake this is. */
+  private buildLake(world: World): void {
+    const st = this.stage, scene = st.scene;
+    for (const e of this.env) { scene.remove(e.object); disposeTree(e.object); }
+    this.env = [];
+    if (this.ship) { scene.remove(this.ship.group); disposeTree(this.ship.group); }
+    const def = world.def, seed = world.seed;
+    setEnvLake(def);
+    const terrain = createShoreTerrain(seed), mountains = createMountains(seed), forest = createForest(seed);
+    const [mxz, my] = MOUNTAINS[def.id];
+    mountains.object.scale.set(mxz, my, mxz);   // lower peaks leave room for the sky, which is the show at night
+    this.cabin = createCabin();
+    this.cabin.object.position.set(def.shore.x, 0, def.shore.z + 9);
+    this.env.push(terrain, mountains, forest, this.cabin);
+    if (def.id === 'bay') this.env.push(createPressureRidge(seed));
+    for (const e of this.env) { scene.add(e.object); st.reflect(e.object); }
+
+    const C = def.centre;
+    this.ship = C.model === 'plane' ? createPlane() : C.model === 'whale' ? createWhale() : createShip();
+    this.ship.group.rotation.y = -C.heading;
+    this.rigging = this.ship.group.getObjectByName('ship-rigging') ?? null;
+    this.ship.group.position.y = C.sunk;
+    scene.add(this.ship.group);
+    st.reflect(this.ship.group); st.submerge(this.ship.group);
+    this.envKind = def.id;
+    this.lastSpring = -1;
+  }
+
   setWorld(world: World): void {
     this.world = world;
+    if (world.kind !== this.envKind) this.buildLake(world);
     this.stage.setWorld(world);
     this.finds.setWorld(world);
     for (const s of this.stations.values()) this.stage.scene.remove(s.model.group);
@@ -140,7 +171,9 @@ export class GameView {
         this.addShake(e.clean ? 0.1 : 0.4);
       }),
       b.on('trick', (e) => { const s = this.state.body; p.burst(Math.min(30, 6 + e.combo * 4), s.x, 1.0, s.z, 0, 1, 0, 2.6, 2.2, 0.06, 0.9, 0.5, 0.9, 1.0, 1.6, 2); }),
-      b.on('sell', () => { p.burst(40, SHORE.x, 2.5, SHORE.z - 3, 0, 1.4, -0.4, 3.5, 1.6, 0.09, 1.5, 1.0, 0.8, 0.35, 1.4, 4); }),
+      b.on('sell', () => { const S = w().def.shore; p.burst(40, S.x, 2.5, S.z - 3, 0, 1.4, -0.4, 3.5, 1.6, 0.09, 1.5, 1.0, 0.8, 0.35, 1.4, 4); }),
+      b.on('gust', (e) => { if (e.phase === 'blow') this.addShake(0.25); }),
+      b.on('thin', (e) => { if (e.phase === 'creak') this.addShake(0.18); }),
       b.on('hull', (e) => {
         const lock = w().hull[e.lock];
         if (lock) { p.burst(50, lock.x, 0.2, lock.z, 0, 1.8, 0, 4.5, 1.6, 0.15, 1.4, 0.6, 0.92, 1.0, 0.9, 6); this.ping.x = lock.x; this.ping.z = lock.z; this.ping.t = 0; }
@@ -159,9 +192,10 @@ export class GameView {
 
   /** Bursts of ice where the ship comes up (the ending). */
   eruption(strength: number): void {
-    const cos = Math.cos(SHIP.heading), sin = Math.sin(SHIP.heading);
+    const C = this.world.def.centre;
+    const cos = Math.cos(C.heading), sin = Math.sin(C.heading);
     for (let k = 0; k < 60 * strength; k++) {
-      const lz = (Math.random() - 0.5) * SHIP.length, lx = (Math.random() - 0.5) * SHIP.beam * 1.4;
+      const lz = (Math.random() - 0.5) * C.length, lx = (Math.random() - 0.5) * C.beam * 1.4;
       const x = lx * cos - lz * sin, z = lx * sin + lz * cos;
       this.particles.spawn(x, 0.5, z, (Math.random() - 0.5) * 14, 8 + Math.random() * 16, (Math.random() - 0.5) * 14, 0.5 + Math.random() * 0.9, 2.2 + Math.random() * 1.5, 0.85, 0.95, 1.0, 0.25, 14, 0.4);
     }
@@ -173,7 +207,7 @@ export class GameView {
     const st = this.state, b = st.body, stage = this.stage, lk = this.look;
     this.t += dt;
     const spring = lk.spring;
-    stage.setTime(st.lake.time, spring);
+    stage.setTime(skyTime(this.world.def, st.lake.time), spring);
     const day = stage.daylight;
     if (Math.abs(spring - this.lastSpring) > 0.002 || this.lastSpring < 0) {
       this.lastSpring = spring;
@@ -183,12 +217,23 @@ export class GameView {
     stage.setFinale(lk.crackR, lk.glow, lk.gap, lk.melt);
     stage.setFade(lk.fade);
 
-    // the ship
+    // what lies in the middle: the ship, the plane or the whale
+    const C = this.world.def.centre;
     const bob = lk.rise >= 1 ? Math.sin(this.t * 0.6) * 0.25 : 0;
-    this.ship.group.position.y = THREE.MathUtils.lerp(SHIP_SUNK, 0, lk.rise) + bob;
+    this.ship.group.position.y = THREE.MathUtils.lerp(C.sunk, C.afloat, lk.rise) + bob;
     this.ship.group.rotation.z = lk.rise >= 1 ? Math.sin(this.t * 0.45) * 0.025 : (1 - lk.rise) * 0.06;
     this.ship.update(dt, { t: this.t, frost: lk.frost, sails: lk.sails, glow: Math.max(lk.shipGlow, 0) });
     if (this.rigging) this.rigging.visible = lk.rise > 0.05;   // frozen in, only the bare masts stand out of the ice
+    if (C.model === 'whale' && lk.rise >= 0.98 && alive && (this.spoutT -= dt) <= 0) {
+      // the Old Grey breathes: a tall plume of spray from the blowhole
+      this.spoutT = 6 + Math.random() * 5;
+      const [bx, by, bz] = WHALE_BLOWHOLE, c = Math.cos(-C.heading), sn = Math.sin(-C.heading);
+      const x = bx * c + bz * sn, z = -bx * sn + bz * c, y = this.ship.group.position.y + by;
+      for (let k = 0; k < 70; k++) this.particles.spawn(x + (Math.random() - 0.5) * 0.6, y, z + (Math.random() - 0.5) * 0.6, (Math.random() - 0.5) * 2.4, 7 + Math.random() * 5, (Math.random() - 0.5) * 2.4, 0.25 + Math.random() * 0.35, 1.6 + Math.random(), 0.92, 0.96, 1.0, 0.1, 1.2, 6);
+    }
+
+    // the world's own weather: gusts off the peaks, thin ice that creaks
+    this.lakeEffects(dt, alive);
 
     // the skater, the sled and the rope
     const playing = st.mode === 'play' || st.mode === 'intro' || st.mode === 'finale';
@@ -231,6 +276,19 @@ export class GameView {
         tgt.set((x0 + x1) / 2, (z0 + z1) / 2, Math.max(x1 - x0, z1 - z0) + CELL, b.cutting ? b.cutProgress : 0);
       }
     }
+    // the first trip's glowing spot
+    const gp = st.mode === 'play' && !st.recording ? this.guide : null;
+    if (gp) { this.guideX = gp.x; this.guideZ = gp.z; }
+    this.guideA += ((gp ? 1 : 0) - this.guideA) * Math.min(1, dt * 3);
+    stage.ice.uGuide.value.set(this.guideX, this.guideZ, 6.5, this.guideA * (1 - day.day * 0.35));
+    // the bay's leads, where they are now
+    for (let k = 0; k < MAX_LEADS; k++) {
+      const l = this.world.leads[k];
+      if (!l || lk.gap > 0.2) { (stage.ice.uLeadW.value as any).setComponent(k, 0); continue; }
+      const n = this.world.leadNow(l, this.world.leadT);
+      stage.ice.uLeads.value[k].set(n.ax, n.az, n.bx, n.bz);
+      stage.ice.uLeadW.value.setComponent(k, n.w);
+    }
     // the ring that shows a find coming into view
     this.ping.t += dt;
     const pt = this.ping.t / 1.3;
@@ -240,7 +298,7 @@ export class GameView {
     stage.ice.uFlowColor.value.copy(FLOW_COLORS[Math.floor(fl)]).lerp(FLOW_COLORS[Math.floor(fl) + 1], fl % 1);
 
     // warm light on the ice
-    stage.addLamp(SHORE.x, SHORE.z - 5, 26, 0.35 + 1.5 * day.night);
+    stage.addLamp(this.world.def.shore.x, this.world.def.shore.z - 5, 26, 0.35 + 1.5 * day.night);
     for (const s of this.stations.values()) {
       if (s.s.kind === 'lamp') stage.addLamp(s.s.x, s.s.z, 15, 0.9 + 1.2 * day.night);
       else if (s.s.kind === 'crew') stage.addLamp(s.s.x + 2, s.s.z, 9, 0.2 + 1.0 * day.night);
@@ -270,6 +328,28 @@ export class GameView {
     this.flyers.update(dt, this.v1.x, 0.9, this.v1.z);
 
     stage.render();
+  }
+
+  /** Gusts blow streaks of snow past the skater; thin ice creaks and spits chips. */
+  private lakeEffects(dt: number, alive: boolean): void {
+    const st = this.state, b = st.body, g = st.gust;
+    if (!alive) return;
+    if (g && st.mode === 'play') {
+      const dx = Math.sin(g.dir), dz = -Math.cos(g.dir);
+      const n = g.phase === 'blow' ? 90 : 14;
+      for (let k = 0, m = Math.floor(n * dt + Math.random()); k < m; k++) {
+        // upwind of the skater, carried past them
+        const side = (Math.random() - 0.5) * 50, back = 12 + Math.random() * 30;
+        const x = b.x - dx * back - dz * side, z = b.z - dz * back + dx * side;
+        const sp = g.phase === 'blow' ? 18 + Math.random() * 10 : 9;
+        this.particles.spawn(x, 0.2 + Math.random() * 2.2, z, dx * sp, 0.4 + Math.random(), dz * sp, 0.12 + Math.random() * 0.12, 2.2, 0.95, 0.97, 1.0, 0, 0.2, 0.3);
+      }
+    }
+    if (st.creak > 0.3 && Math.random() < dt * 25) {
+      const a = Math.random() * Math.PI * 2, r = 0.6 + Math.random() * 1.6;
+      this.particles.spawn(b.x + Math.cos(a) * r, 0.05, b.z + Math.sin(a) * r, Math.cos(a), 1 + Math.random() * 1.5, Math.sin(a), 0.06, 0.5, 0.85, 0.95, 1.0, 0, 6, 3);
+      if (st.creak > 0.6) this.addShake(dt * 0.6);
+    }
   }
 
   private bladeMarks(dt: number): void {

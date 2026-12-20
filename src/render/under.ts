@@ -16,6 +16,7 @@ export function makeUnderUniforms() {
     uKeyDir: { value: new THREE.Vector3(0, 1, 0) },
     uTime: { value: 0 },
     uGlow: { value: 0 },
+    uLook: { value: new THREE.Vector4(1, 1, 1, 0) },   // the lake's tint and clearness, as in the ice
   };
 }
 export type UnderUniforms = ReturnType<typeof makeUnderUniforms>;
@@ -50,13 +51,14 @@ export function createUnderMaterial(u: UnderUniforms): THREE.ShaderMaterial {
       uniform sampler2D uDepth;
       uniform vec3 uLin, uKeyDir;
       uniform float uTime, uGlow;
+      uniform vec4 uLook;
       void main() {
         if (vW.y > 0.0) discard;                               // only what is below the surface
         vec2 wuv = vW.xz / ${WORLD.toFixed(1)} + 0.5;
         float d01 = texture2D(uDepth, wuv).r;
-        float clear = smoothstep(0.0, 0.85, d01);
+        float clear = clamp(smoothstep(0.0, 0.85, d01) + uLook.w * (1.0 - smoothstep(0.55, 0.95, d01)), 0.0, 1.0);
         float depth = -vW.y / ${APPARENT.toFixed(3)};
-        vec3 hazeAlb = mix(vec3(0.075, 0.145, 0.185), vec3(0.005, 0.022, 0.036), clear);
+        vec3 hazeAlb = mix(vec3(0.075, 0.145, 0.185), vec3(0.005, 0.022, 0.036), clear) * uLook.rgb;
         hazeAlb += vec3(0.004, 0.02, 0.036) * smoothstep(0.74, 0.95, d01);
         vec3 haze = hazeAlb * uLin;
         vec3 n = normalize(vN);
@@ -85,7 +87,7 @@ export class FrozenFinds {
 
   constructor(private world: World, geometry: (type: string) => THREE.BufferGeometry, material: THREE.Material) {
     for (const f of FINDS) {
-      const mesh = new THREE.InstancedMesh(geometry(f.id), material, f.count);
+      const mesh = new THREE.InstancedMesh(geometry(f.id), material, f.count + 3);   // + the first trip's
       mesh.count = 0;
       mesh.frustumCulled = false;
       mesh.layers.set(LAYER_UNDER);

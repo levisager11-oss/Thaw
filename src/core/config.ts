@@ -83,8 +83,11 @@ export const STATIONS: Record<StationKind, StationDef> = {
 export const stationCost = (kind: StationKind, owned: number) =>
   Math.round(STATIONS[kind].baseCost * Math.pow(STATIONS[kind].costMul, owned) / 10) * 10;
 
-/** Things frozen in the ice. depth = which zone they lie in, and the tool reach needed to free them. */
-export interface FindDef { id: string; name: string; depth: number; value: number; slots: number; size: number; count: number }
+/**
+ * Things frozen in the ice. depth = which zone they lie in, and the tool reach needed to free them.
+ * lake: which lake they are frozen in (none = the great lake); see lakes.ts.
+ */
+export interface FindDef { id: string; name: string; depth: number; value: number; slots: number; size: number; count: number; lake?: 'tarn' | 'bay' }
 export const FINDS: FindDef[] = [
   { id: 'fish', name: 'Frozen pike', depth: 1, value: 14, slots: 1, size: 1.1, count: 90 },
   { id: 'boot', name: 'Lost boot', depth: 1, value: 9, slots: 1, size: 0.6, count: 50 },
@@ -105,7 +108,29 @@ export const FINDS: FindDef[] = [
   { id: 'compass', name: 'Brass compass', depth: 5, value: 8000, slots: 1, size: 0.9, count: 12 },
   { id: 'seedcrate', name: 'Sealed crate', depth: 5, value: 10500, slots: 2, size: 1.5, count: 14 },
   // The six pages of the ship's log, one per step of the story (see story.ts). Not sold; picked up at once.
+  // Every lake has six pages of its own story; they are all this kind of find.
   { id: 'logpage', name: 'Page of a ship’s log', depth: 0, value: 0, slots: 0, size: 0.7, count: 6 },
+  // High Tarn, the mountain lake: climbing gear and the mail plane that came down on it.
+  { id: 'axe', name: 'Old ice axe', depth: 2, value: 60, slots: 1, size: 0.9, count: 30, lake: 'tarn' },
+  { id: 'crampons', name: 'Crampons', depth: 2, value: 45, slots: 1, size: 0.55, count: 34, lake: 'tarn' },
+  { id: 'thermos', name: 'Dented flask', depth: 2, value: 38, slots: 1, size: 0.5, count: 30, lake: 'tarn' },
+  { id: 'rope', name: 'Coil of rope', depth: 3, value: 330, slots: 1, size: 0.8, count: 24, lake: 'tarn' },
+  { id: 'rucksack', name: 'Frozen rucksack', depth: 3, value: 480, slots: 2, size: 0.9, count: 20, lake: 'tarn' },
+  { id: 'skis', name: 'Wooden skis', depth: 3, value: 560, slots: 2, size: 2.0, count: 16, lake: 'tarn' },
+  { id: 'propeller', name: 'Propeller', depth: 4, value: 2900, slots: 3, size: 2.3, count: 10, lake: 'tarn' },
+  { id: 'mailbag', name: 'Sack of airmail', depth: 4, value: 2300, slots: 2, size: 1.1, count: 14, lake: 'tarn' },
+  { id: 'altimeter', name: 'Brass altimeter', depth: 5, value: 9500, slots: 1, size: 0.6, count: 8, lake: 'tarn' },
+  // Whalebone Bay, the northern sea bay: the bones of old whales and what is left of the whalers' ships.
+  { id: 'netfloat', name: 'Glass net float', depth: 1, value: 18, slots: 1, size: 0.5, count: 60, lake: 'bay' },
+  { id: 'vertebra', name: 'Whale vertebra', depth: 1, value: 26, slots: 1, size: 0.8, count: 50, lake: 'bay' },
+  { id: 'barrel', name: 'Oil barrel', depth: 2, value: 80, slots: 2, size: 1.1, count: 40, lake: 'bay' },
+  { id: 'porthole', name: 'Brass porthole', depth: 2, value: 130, slots: 1, size: 0.8, count: 34, lake: 'bay' },
+  { id: 'rib', name: 'Whale rib', depth: 2, value: 105, slots: 2, size: 2.6, count: 30, lake: 'bay' },
+  { id: 'harpoon', name: 'Old harpoon', depth: 3, value: 460, slots: 2, size: 2.2, count: 26, lake: 'bay' },
+  { id: 'helm', name: 'Ship’s wheel', depth: 3, value: 640, slots: 2, size: 1.6, count: 20, lake: 'bay' },
+  { id: 'skull', name: 'Whale skull', depth: 4, value: 3200, slots: 4, size: 3.6, count: 12, lake: 'bay' },
+  { id: 'scrimshaw', name: 'Carved whale tooth', depth: 4, value: 2200, slots: 1, size: 0.5, count: 16, lake: 'bay' },
+  { id: 'tusk', name: 'Narwhal tusk', depth: 5, value: 11000, slots: 2, size: 2.4, count: 10, lake: 'bay' },
 ];
 export const FIND_BY_ID: Record<string, FindDef> = Object.fromEntries(FINDS.map((f) => [f.id, f]));
 /** The zone each of the six log pages lies in. */

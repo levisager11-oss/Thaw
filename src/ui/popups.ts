@@ -140,7 +140,10 @@ export function createPopups(ctx: Ctx) {
     if (e.blocks > 0) parts.push(`${fmt(e.blocks)} ${e.blocks === 1 ? 'block' : 'blocks'}`);
     if (e.finds > 0) parts.push(`${fmt(e.finds)} ${e.finds === 1 ? 'find' : 'finds'}`);
     sellTarget = e.total + e.bonus;
-    sellSub.replaceChildren(parts.join(' · '), e.bonus > 0 ? h('b', 'sell-bonus', `Order bonus +${fmt(e.bonus)}`) : '');
+    const orders = e.bonus - (e.welcome ?? 0);
+    sellSub.replaceChildren(parts.join(' · '),
+      orders > 0 ? h('b', 'sell-bonus', `Order bonus +${fmt(orders)}`) : '',
+      e.welcome ? h('b', 'sell-bonus', `Welcome +${fmt(e.welcome)}`) : '');
     sell.classList.remove('hidden', 'out');
     void sell.offsetWidth;
     sell.classList.add('in');

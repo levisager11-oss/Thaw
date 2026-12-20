@@ -30,7 +30,7 @@ const EVENTS: (keyof GameEvents)[] = [
   'coins', 'trick', 'flow', 'jump', 'land', 'driftStart', 'driftEnd', 'splash', 'cutStart', 'cutStop',
   'cutDone', 'blockLoaded', 'findFreed', 'findSeen', 'page', 'sledFull', 'tooDeep', 'sell', 'bought',
   'stationPlaced', 'pileCollected', 'hull', 'enterShore', 'leaveShore', 'zone', 'dayPhase', 'crack',
-  'finale', 'toast', 'ui', 'net', 'peer', 'saved', 'orderDone', 'star', 'starCaught', 'starGone',
+  'finale', 'toast', 'ui', 'net', 'peer', 'saved', 'orderDone', 'star', 'starCaught', 'starGone', 'gust', 'thin',
 ];
 
 /** Seconds of pause after which the sound engine goes to sleep altogether. */

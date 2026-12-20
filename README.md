@@ -1,6 +1,20 @@
 # Thaw
 
-A browser game for [Toki](https://playtoki.app). You skate across a huge frozen lake, sweep the snow away, look into the ice, cut out blocks and whatever is frozen in them, and haul it all to the buyer on your sled. Better tools reach deeper ice, crews and machines keep working while you skate, and deep in the middle a ship is waiting to be freed. Alone or with up to four players on one lake.
+A browser game for [Toki](https://playtoki.app). You skate across a huge frozen lake, sweep the snow away, look into the ice, cut out blocks and whatever is frozen in them, and haul it all to the buyer on your sled. Better tools reach deeper ice and open new lakes, crews and machines keep working while you skate, and deep in the middle of every lake something is waiting to be freed. Alone or with up to four players on one lake.
+
+### The lakes (2.0)
+
+| Lake | Opens with | What is different | In the middle |
+|---|---|---|---|
+| The great lake | the start | the first lake: the forest, the orchard | the Marigold, a ship |
+| High Tarn | the hand saw | small (radius 236 m) and deep: its shore ice is already grey ice; clear blue ice; gusts off the peaks push the skater; the dark thin ice over springs gives way under a skater who stands still | the Wren, a mail seaplane |
+| Whalebone Bay | the ice auger | a bay of the northern sea: salty ice cuts faster but sells for less and refreezes slower; leads of open water drift and open and close with the time of day; long polar nights; a ridge of broken floes towards the frozen sea | the Old Grey, a whale |
+
+Each lake has its own finds (nine or ten kinds), six pages of its own story and its own ending. Players travel from the cabin (the cabin's list, or the menu's *Lakes*), or from any lake in spring. Coins, gear and the catalogue go with the player; every lake keeps its own ice, snow, crews, machines, lamps and clock. Crews on a lake that was left earn for the time away (as when the game is closed) when the player comes back.
+
+### The first trip
+
+A new player is walked through one trip, step by step, on the goal line under the compass: skate out, sweep the snow off a glowing spot (three shallow finds lie under a drift a short skate north of the start), cut them out, haul them to the cabin and sell. The first load ever sold gets a welcome of 80 coins from the buyer, enough for the hand saw, which is the next goal. While on the first trip the HUD leaves out the flow bar, the speed and the clock.
 
 ## Play
 
@@ -42,15 +56,42 @@ npm run typecheck
 npm run build      # the finished game in dist/
 ```
 
-- `src/core/`: the rules without any drawing: the lake (`world.ts`), skating, cutting, selling, stations and the ending (`sim.ts`), saving (`state.ts`), prices and balance (`config.ts`), the story (`story.ts`).
-- `src/render/`: the picture (three.js): the ice shader (`ice.ts`), the sky with the aurora (`sky.ts`), everything under the ice (`under.ts`), the skate trails (`trails.ts`), the models (`models/`), and the camera (`view.ts`).
+- `src/core/`: the rules without any drawing: the lakes (`lakes.ts`: size, depths, finds, what lies in the middle, dangers, polar time), the lake itself (`world.ts`: made from a seed and the kind of lake; springs and leads), skating, cutting, selling, stations, the dangers and the ending (`sim.ts`), saving (`state.ts`), prices and balance (`config.ts`), the goal line and the first trip (`goals.ts`), the stories (`story.ts`).
+- `src/render/`: the picture (three.js): the ice shader (`ice.ts`: each lake's tint and clearness, salt, springs, leads, the first trip's glowing spot), the sky with the aurora (`sky.ts`), everything under the ice (`under.ts`), the skate trails (`trails.ts`), the models (`models/`: the land of each lake in `env.ts`, the plane and the whale in `centre.ts`), and the camera (`view.ts`).
 - `src/ui/`: the interface (plain DOM and CSS).
 - `src/audio/`: all sound and music, made in the browser with WebAudio. `src/audio/audio.ts` is the one place to swap in recorded tracks later.
 - `src/net/` and `server/`: co-op.
 - `dev.html` shows only the ice, with the time of day and the camera in the address (`?t=0.7&q=high`).
 - `star-dev.html` shows a fallen star in front of the camera (`?q=medium&d=120`). With `&bad=sqrt` its shaft of light puts out broken numbers on purpose: the picture must stay, not turn black or white.
 
+### Saves
+
+One JSON string in `localStorage` (`thaw-save-v1`). Its top level is the great lake, as in 1.x; the other lakes the player has skated on are under `away`, and `here` says which lake the game was on. A save from before 2.0 has neither and loads as the great lake. On a friend's lake only the player's own part (coins, gear, stats) is saved.
+
+### Stats moments (Toki)
+
+Sent with `toki.event` from `src/toki.ts`; Toki counts each once per player and day.
+
+| Name | When |
+|---|---|
+| `game-start` | the intro is over and the player is on the ice |
+| `trip-skate` | first trip: skated out (22 m) |
+| `trip-seen` | first trip: swept the snow off something frozen in the ice |
+| `trip-find` | first trip: cut a find out of the ice |
+| `first-block` | cut a block |
+| `first-sale` | sold a load at the cabin |
+| `tool-saw`, `tool-auger`, `tool-chainsaw`, `tool-drill`, `tool-rig` | bought that tool |
+| `first-crew` | set up a harvest crew |
+| `tarn-reached`, `bay-reached` | on High Tarn / Whalebone Bay |
+| `hull-started` | cut the first lock of the Marigold's hull |
+| `ship-free`, `tarn-free`, `bay-free` | freed the ship / the plane / the whale |
+| `coop-joined` | on a lake together with a friend |
+
+Lists: the main list is coins earned; `thaw-time`, `thaw-time-tarn` and `thaw-time-bay` are the fastest thaw of each lake (only the lake's own player gets a time), `best-combo` the best trick combo, `catalogue` the number of kinds of finds taken out of the ice.
+
 ### Co-op rooms
+
+The host's lake is the room's lake. When the host travels, everyone in the room comes along (the host sends the new lake to all); guests cannot travel themselves. Changes to a lake carry its seed (`w`), so a change made on a lake the room has just left is dropped.
 
 Players in a room talk to each other through a small relay, a Cloudflare Worker with one Durable Object per room (`server/worker.ts`). It only passes messages on and stores nothing. It runs at `wss://thaw-rooms.levisager.workers.dev` and only accepts the game from playtoki.app (and from localhost while developing).
 

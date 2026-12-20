@@ -1,10 +1,11 @@
 // The panels: the buyer's shop, the map, the pause menu with its pages, and single cards (log pages, welcome back).
 import {
-  BROOMS, FINDS, FIND_BY_ID, LAKE_R, QUALITY, SHIP, SHORE, SKATES, SLEDS, STATIONS, TOOLS, ZONE_NAMES, ZONE_R,
+  BROOMS, FIND_BY_ID, QUALITY, SKATES, SLEDS, STATIONS, TOOLS, ZONE_NAMES,
   type StationKind, type UpgradeKind,
 } from '../core/config';
+import { LAKES, LAKE_IDS, findsOf, type LakeId } from '../core/lakes';
 import { orderName } from '../core/orders';
-import { LOG_PAGES, TIPS } from '../core/story';
+import { STORY, TIPS } from '../core/story';
 import type { Settings } from '../core/types';
 import type { Ctx, MenuView } from './ctx';
 import { button, clear, coinToken, crystal, h, icon, toggle } from './dom';
@@ -22,7 +23,9 @@ const UPGRADES: { kind: UpgradeKind; label: string; icon: IconName; levels: { na
 const STATION_KINDS: StationKind[] = ['crew', 'machine', 'lamp'];
 
 const RARITY = ['', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary'];
-const CATALOGUE = FINDS.filter((f) => f.id !== 'logpage');
+/** Every kind of find there is, lake by lake. */
+const CATALOGUE = LAKE_IDS.flatMap((id) => findsOf(id));
+const LAKE_ICON: Record<LakeId, IconName> = { home: 'lake', tarn: 'peak', bay: 'wave' };
 
 export interface Card { kicker?: string; title: string; text?: string; body?: HTMLElement; parchment?: boolean; ok?: string; onClose?: () => void }
 
@@ -35,9 +38,10 @@ export function createPanels(ctx: Ctx) {
   // =====================================================================
   const shopCoins = h('span', 'coin-num');
   const shopList = h('div', 'panel-scroll');
+  const shopWhere = h('span', 'kicker', 'South shore');
   const shop = h('section', 'panel shop',
     h('header', 'panel-head',
-      h('div', 'panel-title', h('span', 'kicker', 'South shore'), h('h2', null, 'The buyer’s cabin')),
+      h('div', 'panel-title', shopWhere, h('h2', null, 'The buyer’s cabin')),
       h('div', 'coins small', coinToken('sm'), h('span', 'coin-plate', shopCoins)),
       button('icon-btn', [icon('close')], () => ctx.close(), 'Close')),
     shopList);
@@ -73,9 +77,30 @@ export function createPanels(ctx: Ctx) {
     return l;
   }
 
+  /** The lakes, each with a way to travel there or the reason why not. */
+  function lakeRows(): HTMLElement {
+    const rows = h('div', 'rows');
+    for (const id of LAKE_IDS) {
+      const L = LAKES[id], open = game.lakeOpen(id), why = game.travelBlock(id), here = game.lakeDef().id === id;
+      const btn = why === null
+        ? button('btn primary go', ['Travel'], () => { ctx.sound('click'); ctx.close(); game.travel(id); }, 'Travel to ' + L.name)
+        : here ? h('div', 'tag', 'Here')
+          : h('div', 'tag lock', open ? null : icon('lock'), h('span', null, why));
+      rows.append(h('div', 'row lake-row' + (here ? ' here' : '') + (open ? '' : ' locked'),
+        crystal(icon(LAKE_ICON[id])),
+        h('div', 'row-body',
+          h('div', 'row-kicker', here ? 'You are here' : open ? (st.player.visited.includes(id) ? 'Been there' : 'Not yet visited') : 'Closed by deep ice'),
+          h('div', 'row-title', h('span', 'to', L.name)),
+          h('div', 'row-blurb', L.blurb)),
+        btn));
+    }
+    return rows;
+  }
+
   function renderShop(): void {
     priced = [];
     const p = st.player;
+    shopWhere.textContent = game.lakeDef().where;
     const gear = h('div', 'rows');
     for (const u of UPGRADES) {
       const level = p[u.kind], cur = u.levels[Math.min(level, u.levels.length - 1)], next = u.levels[level + 1];
@@ -129,9 +154,12 @@ export function createPanels(ctx: Ctx) {
         h('div', 'want-pay', coinToken('sm'), h('span', null, '+' + fmt(o.reward)))));
     }
     const wantsNote = h('p', 'note wants-note', 'Bring the buyer what is on these tags and each one pays a bonus on top of the price.');
+    const otherOpen = LAKE_IDS.some((id) => id !== 'home' && game.lakeOpen(id));
     shopList.replaceChildren(
       ...(p.orders.length ? [h('h3', 'section', 'The buyer wants'), wants, wantsNote] : []),
-      h('h3', 'section', 'Gear'), gear, h('h3', 'section', 'Help on the ice'), auto, hint ?? '');
+      h('h3', 'section', 'Gear'), gear, h('h3', 'section', 'Help on the ice'), auto,
+      ...(otherOpen || p.tool >= 1 ? [h('h3', 'section', 'Lakes'), lakeRows(), h('p', 'note', 'Each lake keeps its own ice, crews and story. Your coins and gear go with you.')] : []),
+      hint ?? '');
     shopCoinsShown = -1;
     shopFrame();
   }
@@ -152,6 +180,7 @@ export function createPanels(ctx: Ctx) {
   // map
   // =====================================================================
   const canvas = h('canvas', 'map-canvas');
+  const mapTitle = h('h2', null, 'The lake');
   const swept = h('div', 'map-swept');
   const legend = h('div', 'map-legend', h('span', 'leg leg-title', 'Finds in'));
   for (let d = 1; d <= 5; d++) {
@@ -161,7 +190,7 @@ export function createPanels(ctx: Ctx) {
   legend.append(h('span', 'leg leg-wanted', h('i'), 'On order'));
   const map = h('section', 'panel map',
     h('header', 'panel-head',
-      h('div', 'panel-title', h('span', 'kicker', 'Map'), h('h2', null, 'The lake')),
+      h('div', 'panel-title', h('span', 'kicker', 'Map'), mapTitle),
       swept,
       button('icon-btn', [icon('close')], () => ctx.close(), 'Close')),
     h('div', 'map-wrap', canvas), legend);
@@ -179,27 +208,44 @@ export function createPanels(ctx: Ctx) {
     if (!g) return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, size, size);
-    const c = size / 2, s = (size / 2 - 6) / LAKE_R;
+    const L = game.lakeDef(), C = L.centre;
+    const title = L.id === 'home' ? 'The lake' : L.name;
+    if (mapTitle.textContent !== title) mapTitle.textContent = title;
+    const c = size / 2, s = (size / 2 - 6) / L.r;
     const X = (x: number) => c + x * s, Z = (z: number) => c + z * s;
 
     // the ice, darker and bluer towards the middle
     const fills = ['', '#3d5a6c', '#2c4a60', '#1e3a54', '#132a44', '#0a1a30'];
-    for (let zone = 1; zone <= 5; zone++) {
-      g.beginPath(); g.arc(c, c, ZONE_R[zone] * s, 0, Math.PI * 2);
+    for (let zone = L.minZone; zone <= 5; zone++) {
+      g.beginPath(); g.arc(c, c, Math.min(L.r, L.zoneR[zone]) * s, 0, Math.PI * 2);
       g.fillStyle = fills[zone]; g.fill();
-      if (zone > 1) { g.strokeStyle = 'rgba(190,230,255,.10)'; g.lineWidth = 1; g.stroke(); }
+      if (zone > L.minZone) { g.strokeStyle = 'rgba(190,230,255,.10)'; g.lineWidth = 1; g.stroke(); }
     }
-    g.beginPath(); g.arc(c, c, LAKE_R * s, 0, Math.PI * 2);
+    g.beginPath(); g.arc(c, c, L.r * s, 0, Math.PI * 2);
     g.strokeStyle = 'rgba(220,240,255,.55)'; g.lineWidth = 1.5; g.stroke();
+    const extra = game.mapExtra();
+    // thin ice over the springs, and the leads of open water as they are now
+    for (const sp of extra.springs) {
+      g.beginPath(); g.arc(X(sp.x), Z(sp.z), Math.max(3, sp.r * s), 0, Math.PI * 2);
+      g.fillStyle = 'rgba(2,8,14,.85)'; g.fill(); g.strokeStyle = 'rgba(255,140,120,.8)'; g.lineWidth = 1.2; g.stroke();
+    }
+    g.lineCap = 'round';
+    for (const l of extra.leads) {
+      g.beginPath(); g.moveTo(X(l.ax), Z(l.az)); g.lineTo(X(l.bx), Z(l.bz));
+      g.strokeStyle = 'rgba(2,8,14,.9)'; g.lineWidth = Math.max(2.5, l.w * s * 1.4); g.stroke();
+    }
+    g.lineCap = 'butt';
 
     // north
     g.fillStyle = '#ff5a4d'; g.font = 'italic 800 15px "Barlow Condensed", sans-serif'; g.textAlign = 'center';
     g.fillText('N', c, 17);
 
-    // the ship
-    g.save(); g.translate(c, c); g.rotate(SHIP.heading);
-    const L = Math.max(16, SHIP.length * s * 1.25), B = Math.max(5, SHIP.beam * s * 1.4);
-    g.beginPath(); g.moveTo(0, -L / 2); g.quadraticCurveTo(B / 2, -L / 5, B / 2.4, L / 2.4); g.lineTo(-B / 2.4, L / 2.4); g.quadraticCurveTo(-B / 2, -L / 5, 0, -L / 2);
+    // what lies in the middle
+    g.save(); g.translate(c, c); g.rotate(C.heading);
+    const SL = Math.max(16, C.length * s * 1.25), SB = Math.max(5, C.beam * s * 1.4);
+    g.beginPath();
+    if (C.model === 'plane') { g.rect(-1.5, -SL / 2, 3, SL); g.rect(-SB / 2, -SL / 4, SB, 3.2); g.rect(-SB / 5, SL / 2 - 3, SB / 2.5, 2.4); }
+    else { g.moveTo(0, -SL / 2); g.quadraticCurveTo(SB / 2, -SL / 5, SB / 2.4, SL / 2.4); g.lineTo(-SB / 2.4, SL / 2.4); g.quadraticCurveTo(-SB / 2, -SL / 5, 0, -SL / 2); }
     g.fillStyle = st.lake.finished ? '#d9a55a' : '#03070d'; g.fill();
     g.strokeStyle = 'rgba(255,210,122,.75)'; g.lineWidth = 1; g.stroke();
     g.restore();
@@ -244,7 +290,7 @@ export function createPanels(ctx: Ctx) {
     }
     // the cabin
     {
-      const x = X(SHORE.x), z = Z(SHORE.z) - 2;
+      const x = X(L.shore.x), z = Z(L.shore.z) - 2;
       g.fillStyle = '#ffc266'; g.strokeStyle = 'rgba(4,12,20,.85)'; g.lineWidth = 1;
       g.beginPath(); g.moveTo(x - 6, z); g.lineTo(x, z - 6); g.lineTo(x + 6, z); g.lineTo(x + 4.5, z); g.lineTo(x + 4.5, z + 5); g.lineTo(x - 4.5, z + 5); g.lineTo(x - 4.5, z); g.closePath();
       g.fill(); g.stroke();
@@ -293,12 +339,14 @@ export function createPanels(ctx: Ctx) {
     if (v === 'main') {
       menuKicker.textContent = st.mode === 'intro' ? 'Thaw' : st.mode === 'spring' ? 'Spring' : 'Paused';
       menuTitle.textContent = 'Menu';
-      const found = st.lake.pages.length;
+      const found = st.lake.pages.length, Ld = game.lakeDef();
       const kinds = CATALOGUE.reduce((n, f) => n + (st.player.found[f.id] > 0 ? 1 : 0), 0);
+      const lakesOpen = LAKE_IDS.filter((id) => game.lakeOpen(id)).length;
       menuBody.append(h('div', 'items',
         st.mode === 'intro' ? null : item('play', st.mode === 'spring' ? 'Back to the lake' : 'Resume', null, () => ctx.close(), 'primary'),
         item('gear', 'Settings', 'Picture, sound, steering, your name', () => showMenu('settings')),
-        item('journal', 'Journal', `${found} of ${LOG_PAGES.length} pages of the ship’s log · ${kinds} of ${CATALOGUE.length} finds`, () => showMenu('journal')),
+        item('journal', 'Journal', `${found} of ${STORY[Ld.id].pages.length} pages of ${Ld.pagesName} · ${kinds} of ${CATALOGUE.length} finds`, () => showMenu('journal')),
+        st.mode === 'intro' ? null : item('lake', 'Lakes', `You are on ${Ld.name} · ${lakesOpen} of ${LAKE_IDS.length} lakes open`, () => showMenu('lakes')),
         item('people', 'Play together', coopSub(), () => showMenu('coop')),
         inPlay ? item('map', 'Map', null, () => ctx.open('map')) : null,
         item('help', 'How to play', null, () => showMenu('howto')),
@@ -309,10 +357,14 @@ export function createPanels(ctx: Ctx) {
     } else if (v === 'settings') {
       menuKicker.textContent = 'Menu'; menuTitle.textContent = 'Settings';
       menuBody.append(settingsView());
+    } else if (v === 'lakes') {
+      menuKicker.textContent = 'Menu'; menuTitle.textContent = 'Lakes';
+      menuBody.append(h('p', 'lead', 'New lakes open as your tools reach deeper ice. You set off from the cabin, or from any lake that is already in spring.'), lakeRows());
     } else if (v === 'journal') {
       menuKicker.textContent = 'Menu'; menuTitle.textContent = 'Journal';
       const list = h('div', 'journal');
-      LOG_PAGES.forEach((pg, i) => {
+      const Ld = game.lakeDef(), pages = STORY[Ld.id].pages;
+      pages.forEach((pg, i) => {
         const has = st.lake.pages.includes(i);
         list.append(h('article', 'jpage' + (has ? ' found' : ''),
           h('div', 'jpage-n', String(i + 1)),
@@ -320,24 +372,31 @@ export function createPanels(ctx: Ctx) {
             h('h4', null, has ? pg.title : '? ? ?'),
             h('p', null, has ? pg.text : 'Still frozen somewhere in the ice.'))));
       });
-      const cat = h('div', 'catalogue');
+      const cats: HTMLElement[] = [];
       let kinds = 0;
-      for (const f of CATALOGUE) {
-        const n = st.player.found[f.id] ?? 0;
-        if (n > 0) kinds++;
-        const z = Math.max(1, Math.min(5, f.depth));
-        cat.append(h('div', 'cat d' + z + (n > 0 ? ' has' : ''),
-          h('i', 'cat-gem'),
-          h('div', 'cat-body',
-            h('div', 'cat-name', n > 0 ? f.name : '? ? ?'),
-            h('div', 'cat-sub', n > 0 ? `${RARITY[z]} · ${fmt(f.value)} coins` : `${RARITY[z]} · in ${ZONE_NAMES[z].toLowerCase()}`)),
-          n > 0 ? h('div', 'cat-n', '×' + fmt(n)) : null));
+      // this lake's finds first, then the others
+      for (const id of [Ld.id, ...LAKE_IDS.filter((o) => o !== Ld.id)]) {
+        const cat = h('div', 'catalogue');
+        let here = 0;
+        const list = findsOf(id);
+        for (const f of list) {
+          const n = st.player.found[f.id] ?? 0;
+          if (n > 0) { kinds++; here++; }
+          const z = Math.max(1, Math.min(5, f.depth));
+          cat.append(h('div', 'cat d' + z + (n > 0 ? ' has' : ''),
+            h('i', 'cat-gem'),
+            h('div', 'cat-body',
+              h('div', 'cat-name', n > 0 ? f.name : '? ? ?'),
+              h('div', 'cat-sub', n > 0 ? `${RARITY[z]} · ${fmt(f.value)} coins` : `${RARITY[z]} · in ${ZONE_NAMES[z].toLowerCase()}`)),
+            n > 0 ? h('div', 'cat-n', '×' + fmt(n)) : null));
+        }
+        cats.push(h('h4', 'cat-lake', `${LAKES[id].name} · ${here} of ${list.length}`), cat);
       }
       menuBody.append(
-        h('h3', 'section', 'The ship’s log'),
-        h('p', 'note', 'Six pages of a ship’s log are frozen in the lake, each deeper than the last.'), list,
+        h('h3', 'section', Ld.pagesName.replace(/^the /, 'The ')),
+        h('p', 'note', `Six pages of ${Ld.pagesName} are frozen in ${Ld.id === 'home' ? 'the lake' : Ld.name}, each deeper than the last.`), list,
         h('h3', 'section', `Catalogue · ${kinds} of ${CATALOGUE.length}`),
-        h('p', 'note', 'Everything you have taken out of the ice. Deeper ice holds rarer things.'), cat);
+        h('p', 'note', 'Everything you have taken out of the ice. Deeper ice holds rarer things.'), ...cats);
     } else if (v === 'coop') {
       menuKicker.textContent = 'Menu'; menuTitle.textContent = 'Play together';
       menuBody.append(coopView());
@@ -540,9 +599,15 @@ export function createPanels(ctx: Ctx) {
 
   const offs: (() => void)[] = [];
   offs.push(game.bus.on('page', (e) => {
-    const pg = LOG_PAGES[e.page];
+    const pages = STORY[game.lakeDef().id].pages, pg = pages[e.page];
     if (!pg) return;
-    showCard({ kicker: `You found page ${e.page + 1} of ${LOG_PAGES.length}`, title: pg.title, text: pg.text, parchment: true, ok: 'Keep it' });
+    showCard({ kicker: `You found page ${e.page + 1} of ${pages.length}`, title: pg.title, text: pg.text, parchment: true, ok: 'Keep it' });
+  }));
+  offs.push(game.bus.on('lake', (e) => {
+    if (ctx.panel === 'shop' || ctx.panel === 'map') ctx.close();
+    const L = LAKES[e.id];
+    if (e.id === 'home' && !e.first && !st.guest) { ctx.toast(`Back on ${L.name}`, 'info'); return; }
+    showCard({ kicker: e.first ? 'A new lake' : 'Back on', title: L.name, text: L.arrive, ok: e.first ? 'Off you go' : 'Continue' });
   }));
   offs.push(game.bus.on('bought', () => { if (ctx.panel === 'shop') renderShop(); }));
   offs.push(game.bus.on('orders', () => { if (ctx.panel === 'shop') renderShop(); }));

@@ -35,6 +35,13 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'all-finds', name: 'Curator', name_de: 'Die ganze Sammlung', description: 'Take one of every kind of find out of the ice.', description_de: 'Hol von jeder Art Fund eines aus dem Eis.', icon: '🗃️' },
   { id: 'tool-rig', name: 'Cutting rig', name_de: 'Schneidrahmen', description: 'Buy the cutting rig.', description_de: 'Kauf den Schneidrahmen.', icon: '🛠️' },
   { id: 'ship-free', name: 'Spring', name_de: 'Frühling', description: 'Free the ship.', description_de: 'Befreie das Schiff.', icon: '🌸' },
+  // the two lakes of version 2.0
+  { id: 'tarn-open', name: 'Thin air', name_de: 'Dünne Luft', description: 'Skate on High Tarn, the mountain lake.', description_de: 'Fahr auf High Tarn, dem Bergsee.', icon: '🏔️' },
+  { id: 'bay-open', name: 'Salt in the air', name_de: 'Salz in der Luft', description: 'Skate on Whalebone Bay, the bay of the northern sea.', description_de: 'Fahr auf der Whalebone Bay, der Bucht am Nordmeer.', icon: '🌊' },
+  { id: 'bay-lead', name: 'Over the lead', name_de: 'Über die Rinne', description: 'Jump across an open lead in Whalebone Bay.', description_de: 'Spring über eine offene Rinne in der Whalebone Bay.', icon: '🦭' },
+  { id: 'tarn-pages', name: 'Airmail', name_de: 'Luftpost', description: 'Find all six pages of the pilot’s notebook on High Tarn.', description_de: 'Finde alle sechs Seiten des Flugbuchs auf High Tarn.', icon: '📓' },
+  { id: 'tarn-free', name: 'Cleared for take-off', name_de: 'Startfreigabe', description: 'Free the Wren, the mail plane in the ice of High Tarn.', description_de: 'Befreie die Wren, das Postflugzeug im Eis von High Tarn.', icon: '✈️' },
+  { id: 'bay-free', name: 'Back to the sea', name_de: 'Zurück ins Meer', description: 'Free the Old Grey, the whale under the ice of Whalebone Bay.', description_de: 'Befreie die Old Grey, den Wal unter dem Eis der Whalebone Bay.', icon: '🐋' },
 ];
 
 export type AchievementId = (typeof ACHIEVEMENTS)[number]['id'];
@@ -42,3 +49,6 @@ export type AchievementId = (typeof ACHIEVEMENTS)[number]['id'];
 /** Extra high-score lists on Toki (the main list is the coins earned). */
 export const BOARD_TIME = 'thaw-time';
 export const BOARD_COMBO = 'best-combo';
+export const BOARD_TIME_TARN = 'thaw-time-tarn';
+export const BOARD_TIME_BAY = 'thaw-time-bay';
+export const BOARD_CATALOGUE = 'catalogue';

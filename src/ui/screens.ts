@@ -1,5 +1,5 @@
 // The two full-screen moments: the title with the intro lines, and the ending with the story and the numbers.
-import { ENDING, INTRO } from '../core/story';
+import { INTRO, STORY } from '../core/story';
 import type { Ctx } from './ctx';
 import { button, h, icon, toggle } from './dom';
 import { cleanCode, fmt, fmtTime, netErrorText } from './format';
@@ -101,8 +101,13 @@ export function createFinale(ctx: Ctx) {
   const { game } = ctx;
   const st = game.state;
 
-  const lines = ENDING.map((t) => h('p', 'end-line', t));
+  let lines = STORY.home.ending.map((t) => h('p', 'end-line', t));
   const story = h('div', 'end-story', ...lines);
+  /** Each lake ends with its own story. */
+  function setStory(): void {
+    lines = STORY[game.lakeDef().id].ending.map((t) => h('p', 'end-line', t));
+    story.replaceChildren(...lines);
+  }
   const tap = h('div', 'end-tap', 'Tap or press a key');
   const stats = h('div', 'end-stats gone');
   const overlay = h('div', 'ending gone', story, stats, tap);
@@ -120,6 +125,7 @@ export function createFinale(ctx: Ctx) {
 
   function showStory(): void {
     if (inStory || inStats) return;
+    setStory();
     inStory = true; line = -1; lineT = 0;
     for (const l of lines) l.classList.remove('on', 'old');
     toggle(overlay, 'gone', false); toggle(story, 'gone', false); toggle(stats, 'gone', true); toggle(tap, 'gone', false);
@@ -146,9 +152,10 @@ export function createFinale(ctx: Ctx) {
       if (!armed) { armed = true; again.textContent = 'Really? Everything freezes again'; again.classList.add('danger'); return; }
       close(); game.resetSave();
     });
+    const L = game.lakeDef(), who = L.centre.name.replace(/^the /, 'The ');
     stats.replaceChildren(
-      h('div', 'kicker', 'The Marigold is free'),
-      h('h2', null, 'Spring on the lake'),
+      h('div', 'kicker', `${who} is free`),
+      h('h2', null, L.id === 'home' ? 'Spring on the lake' : `Spring on ${L.name}`),
       h('div', 'stat-grid',
         cell('Time on the ice', fmtTime(lake.finishS > 0 ? lake.finishS : lake.playS)),
         cell('Coins earned', fmt(st.player.totalEarned)),
@@ -168,7 +175,7 @@ export function createFinale(ctx: Ctx) {
   const offs: (() => void)[] = [];
   offs.push(game.bus.on('finale', (e) => {
     stage = e.stage;
-    if (e.stage === 0) { ctx.close(); toggle(skipBtn, 'gone', false); }
+    if (e.stage === 0) { ctx.close(); setStory(); toggle(skipBtn, 'gone', false); }
     else if (e.stage === 4) showStory();
     else if (e.stage === 5 && !inStory && !inStats) toggle(skipBtn, 'gone', true);
   }));
