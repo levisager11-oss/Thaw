@@ -64,6 +64,12 @@ npm run build      # the finished game in dist/
 - `dev.html` shows only the ice, with the time of day and the camera in the address (`?t=0.7&q=high`).
 - `star-dev.html` shows a fallen star in front of the camera (`?q=medium&d=120`). With `&bad=sqrt` its shaft of light puts out broken numbers on purpose: the picture must stay, not turn black or white.
 
+### Speed on phones (2.0.2)
+
+- **Start**: the ice's four textures (`src/render/texgen.ts`) are made by two workers (`texwork.ts`, inlined into the bundle) while the main thread builds the lake, the land and the models; without workers the main thread makes them. Their pixels must never change: `tests/texgen.test.ts` holds a fingerprint of each. The shaders are handed to the GPU early (`Stage.precompile`, `GameView.prepare`), the first picture waits for the textures (`startThaw` is async). The snow a lake starts with is only worked out on the lake (`tests/world.test.ts` holds its fingerprints, as co-op players must build the same lake).
+- **Frames**: `frameCap` in `game.ts` with `src/core/pace.ts`: the title, a paused menu or card, the cabin's shop and the spring postcard are drawn 30 times a second; play on touch devices at most 60 (desktops follow the screen, recording is never capped). The automatic quality still steps down under a cap; under the 60 cap on a faster screen a GPU fence (`pollFence`) tells whether there is room to step up. The pines and the orchard stand in 16 slices so the ones out of view are not drawn; spray particles and the skate-mark picture do nothing while there is nothing to show; the low quality's sky picture for shiny things is 128 pixels a side.
+- **Hidden tab**: the browser stops the animation frames; the sound engine suspends (`audio.ts`), and after 20 s in a paused menu too.
+
 ### Saves
 
 One JSON string in `localStorage` (`thaw-save-v1`). Its top level is the great lake, as in 1.x; the other lakes the player has skated on are under `away`, and `here` says which lake the game was on. A save from before 2.0 has neither and loads as the great lake. On a friend's lake only the player's own part (coins, gear, stats) is saved.
