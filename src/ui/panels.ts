@@ -448,7 +448,7 @@ export function createPanels(ctx: Ctx) {
       paint();
       return h('label', 'field', h('span', 'field-label', label), input, val);
     };
-    const sw = (label: string, sub: string, key: 'invertSteer' | 'camShake') => {
+    const sw = (label: string, sub: string, key: 'invertSteer' | 'camShake' | 'batterySaver') => {
       const b = button('switch' + (s[key] ? ' on' : ''), [h('i')], () => {
         const on = !st.settings[key];
         ctx.sound('click'); set(key, on); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
@@ -461,6 +461,7 @@ export function createPanels(ctx: Ctx) {
       slider('Volume', 'master'), slider('Sounds', 'sfx'), slider('Music', 'music'),
       sw('Invert steering', 'Swap left and right', 'invertSteer'),
       sw('Camera shake', 'On landings and when the ice cracks', 'camShake'),
+      sw('Battery saver', 'Calmer 30 frames a second and less detail, for long games on a phone.', 'batterySaver'),
       h('div', 'field', h('span', 'field-label', 'Your name', h('small', null, 'Friends see it on the lake')), nameInput()));
   }
 

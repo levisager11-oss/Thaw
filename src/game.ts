@@ -4,7 +4,7 @@ import { QUALITY, TOOLS, stationCost as _sc, type Quality, type StationKind, typ
 import { createBus } from './core/events';
 import { currentGoal } from './core/goals';
 import { createInput } from './core/input';
-import { Pacer } from './core/pace';
+import { Pacer, capFor, mayRaiseQuality, saverRatio, startQualityFor } from './core/pace';
 import { LAKES, clockTime, type LakeId } from './core/lakes';
 import { createSim, type Sim } from './core/sim';
 import { applyLake, clearSave, lakeKind, loadGame, loadLake, loadSettings, newBody, newGame, readLake, saveGame, saveSettings } from './core/state';
@@ -24,9 +24,8 @@ const FIRST_TIME = 0.27; // a new game starts just after noon: light for the fir
 const MORNING = 0.09;
 
 function startQuality(s: Settings): Quality {
-  if (s.quality !== 'auto') return s.quality;
   const small = Math.min(window.innerWidth, window.innerHeight) < 520 || matchMedia('(pointer: coarse)').matches;
-  return small ? 'low' : 'medium';
+  return startQualityFor(s.quality, small, s.batterySaver);
 }
 
 /**
@@ -55,6 +54,7 @@ export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, 
   const input = createInput(canvas, touch);
   let sim: Sim = createSim(state, world, bus, net);
   const view = new GameView(canvas, state, world, bus, quality0, null);
+  view.stage.maxRatio = saverRatio(settings.batterySaver);
   const recorder = new Recorder(canvas, bus);
   audio.setVolumes(settings.master, settings.sfx, settings.music);
   // recorded ambience of the two mountain/sea lakes; each is loaded after the first tap once the player is on its
@@ -87,7 +87,11 @@ export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, 
       (settings as any)[key] = value;
       saveSettings(settings);
       if (key === 'master' || key === 'sfx' || key === 'music') audio.setVolumes(settings.master, settings.sfx, settings.music);
-      if (key === 'quality') { autoQ.locked = value !== 'auto'; view.setQuality(startQuality(settings)); view.stage.resScale = 1; view.resize(); }
+      if (key === 'quality' || key === 'batterySaver') {
+        autoQ.locked = settings.quality !== 'auto';
+        view.stage.maxRatio = saverRatio(settings.batterySaver);
+        view.setQuality(startQuality(settings)); view.stage.resScale = 1; view.resize();
+      }
       if (key === 'name' && net.status === 'open') net.send({ k: 'hi', name: settings.name || 'Skater', color: 0 });
     },
     setRecording: (on: boolean) => { state.recording = on; if (!on) { recorder.stop(); view.camMode = 'chase'; autopilot = false; } },
@@ -363,11 +367,10 @@ export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, 
   // nothing but heat). Elsewhere, and while recording, the picture follows the screen as before.
   const touchDevice = matchMedia('(pointer: coarse)').matches;
   function frameCap(): number {
-    if (state.recording) return 0;
-    if (state.mode === 'intro' || state.mode === 'spring') return 30;
     const panel = uiRoot.dataset.panel;
-    if (state.mode === 'play' && (panel === 'shop' || ((panel === 'menu' || panel === 'card') && state.paused))) return 30;
-    return touchDevice ? 60 : 0;
+    const calm = state.mode === 'intro' || state.mode === 'spring'
+      || (state.mode === 'play' && (panel === 'shop' || ((panel === 'menu' || panel === 'card') && state.paused)));
+    return capFor({ recording: state.recording, calm, touch: touchDevice, saver: settings.batterySaver });
   }
 
   // ---------- quality that follows the frame rate ----------
@@ -403,7 +406,7 @@ export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, 
       autoQ.good = 0;
       if (st.resScale > 0.62) { st.resScale = Math.max(0.6, st.resScale - 0.14); view.resize(); }
       else if (tier > 0) { view.setQuality(QUALITY[tier - 1]); st.resScale = 0.85; view.resize(); autoQ.downs++; }
-    } else if ((cap === 0 || cap >= 60) && (ms < 13.5 || (cap === 60 && fast))) {
+    } else if (mayRaiseQuality(settings.batterySaver) && (cap === 0 || cap >= 60) && (ms < 13.5 || (cap === 60 && fast))) {
       autoQ.good++;
       if (st.resScale < 1 && autoQ.good >= 2) { st.resScale = Math.min(1, st.resScale + 0.14); view.resize(); autoQ.good = 0; }
       else if (st.resScale >= 1 && autoQ.good >= 4 && tier < QUALITY.length - 1 && autoQ.downs === 0) { view.setQuality(QUALITY[tier + 1]); view.resize(); autoQ.good = 0; }

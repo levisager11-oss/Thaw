@@ -7,12 +7,10 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "2.0.2",
-  "update_title": "Faster and smoother on phones",
+  "version": "2.0.3",
+  "update_title": "Battery saver for long games",
   "notes": [
-    "The game starts faster: the ice is now prepared while the lake is being built, and the sounds of the new lakes only download when you get there.",
-    "Smoother skating: the forest round the lake is only drawn where you can see it.",
-    "Easier on the battery: the title, menus and the cabin's shop no longer redraw the lake at full speed, and fast 90 and 120 Hz phone screens are held to 60 pictures a second."
+    "New Battery saver switch in Settings: calmer 30 pictures a second and less detail, for long games on a phone. It is off until you turn it on."
   ],
   "score_order": "high",
   "score_format": "points",

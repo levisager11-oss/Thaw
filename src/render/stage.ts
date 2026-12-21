@@ -87,6 +87,8 @@ export class Stage {
   tier: Tier;
   /** Extra scale on the resolution, lowered when frames are slow (0.5 to 1). */
   resScale = 1;
+  /** Highest pixel ratio (1.5 under the battery saver). */
+  maxRatio = Infinity;
   time = 0;
   spring = 0;
   private world: World;
@@ -246,7 +248,7 @@ export class Stage {
 
   resize(): void {
     const cw = this.canvas.clientWidth || window.innerWidth, ch = this.canvas.clientHeight || window.innerHeight;
-    let pr = Math.min(window.devicePixelRatio || 1, this.tier.pixelRatio) * this.resScale;
+    let pr = Math.min(window.devicePixelRatio || 1, this.tier.pixelRatio, this.maxRatio) * this.resScale;
     const px = cw * ch * pr * pr;
     if (px > this.tier.maxPixels) pr *= Math.sqrt(this.tier.maxPixels / px);
     this.renderer.setPixelRatio(pr);
