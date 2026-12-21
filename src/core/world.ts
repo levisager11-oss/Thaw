@@ -302,6 +302,12 @@ export class World {
     let sum = 0;
     for (let v = 0; v < SNOW_N; v++) for (let u = 0; u < SNOW_N; u++) {
       const x = (u + 0.5) * s - HALF, z = (v + 0.5) * s - HALF;
+      // beyond the lake the snow is deep whatever the wind does: no need to work it out
+      if (x * x + z * z > (R + 6) * (R + 6)) {
+        this.snow[v * SNOW_N + u] = 255;
+        if (this.counts(x, z)) sum += 255;
+        continue;
+      }
       // wind keeps streaks of ice bare: long patches along the wind, a few big ones
       const streak = fbm2(x * 0.006 + z * 0.002, z * 0.021 - x * 0.004, this.seed + 3, 4);
       const patch = fbm2(x * 0.004 + 11, z * 0.004 - 5, this.seed + 9, 3);
@@ -320,7 +326,6 @@ export class World {
         const ds = Math.hypot(x - sp.x, z - sp.z);
         if (ds < sp.r + 3) d = Math.min(d, Math.round(255 * Math.max(0, (ds - sp.r + 1) / 4)));
       }
-      if (x * x + z * z > (R + 6) * (R + 6)) d = 255;
       this.snow[v * SNOW_N + u] = d;
       if (this.counts(x, z)) sum += d;
     }

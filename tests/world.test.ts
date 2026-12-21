@@ -159,3 +159,14 @@ describe('world', () => {
     expect(a.cellAt(a.cellX(c) + CELL * 0.4, a.cellZ(c))).toBe(c);
   });
 });
+
+describe('the snow a lake starts with', () => {
+  // made faster in 2.0.2 (nothing is worked out beyond the shore); these fingerprints were taken from the 2.0.1 code,
+  // and every player of a co-op lake must build the same snow
+  const fnv = (a: Uint8Array) => { let h = 0x811c9dc5; for (let i = 0; i < a.length; i++) { h ^= a[i]; h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); };
+  it('is the same as before on every lake', () => {
+    expect([fnv(new World(1234, 'home').snow), new World(1234, 'home').snowStart]).toEqual(['f2411f29', 60020694]);
+    expect([fnv(new World(987654321, 'tarn').snow), new World(987654321, 'tarn').snowStart]).toEqual(['4da73f2b', 11864928]);
+    expect([fnv(new World(1234, 'bay').snow), new World(1234, 'bay').snowStart]).toEqual(['5f4f2c42', 45442255]);
+  });
+});
