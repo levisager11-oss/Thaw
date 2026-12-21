@@ -248,15 +248,17 @@ export function createForest(seed: number): EnvPart {
   group.name = 'forest';
   const rand = rng(seed * 13 + 1);
   const nearCabin = (x: number, z: number, d: number) => Math.hypot(x - SHORE.x, z - (SHORE.z + CABIN_BACK)) < d || (Math.abs(x - SHORE.x) < 9 && z > SHORE.z - 34 && z < SHORE.z + 50);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), col = new THREE.Color();
+  const q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
 
   // pines
   // the bay's coast is bare; on the mountain lake the pines stop where the slopes get steep
   const PINES = KIND === 'bay' ? 0 : KIND === 'tarn' ? 260 : 1400;
   const pineMat = stdMat({ roughness: 0.9 });
   const uPine = blendMaterial(pineMat, 'env-pine');
-  const pines = new THREE.InstancedMesh(pineGeometry(), pineMat, Math.max(1, PINES));
-  pines.name = 'pines';
+  // the pines stand in slices round the lake, each its own mesh, so the slices behind the camera are not drawn
+  const SLICES = 16;
+  const pineGeo = pineGeometry();
+  const slices: { m: THREE.Matrix4[]; c: THREE.Color[] }[] = Array.from({ length: SLICES }, () => ({ m: [], c: [] }));
   let n = 0;
   for (let tries = 0; n < PINES && tries < 60000; tries++) {
     const a = rand() * Math.PI * 2, r = LAKE_R + 8 + Math.pow(rand(), 1.5) * (KIND === 'tarn' ? 260 : 332);
@@ -269,16 +271,22 @@ export function createForest(seed: number): EnvPart {
     p.set(x, terrainHeight(x, z, seed) - 0.3, z);
     e.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06); q.setFromEuler(e);
     s.set(h * (0.85 + rand() * 0.3), h, h * (0.85 + rand() * 0.3));
-    pines.setMatrixAt(n, m4.compose(p, q, s));
     const l = 0.82 + rand() * 0.3;
-    pines.setColorAt(n, col.setRGB(l, l, l * (0.96 + rand() * 0.08)));
+    const slice = slices[Math.min(SLICES - 1, Math.floor((a / (Math.PI * 2)) * SLICES))];
+    slice.m.push(new THREE.Matrix4().compose(p, q, s));
+    slice.c.push(new THREE.Color().setRGB(l, l, l * (0.96 + rand() * 0.08)));
     n++;
   }
-  pines.count = n;
-  pines.instanceMatrix.needsUpdate = true;
-  if (pines.instanceColor) pines.instanceColor.needsUpdate = true;
-  pines.frustumCulled = false;
-  group.add(pines);
+  for (const slice of slices) {
+    if (!slice.m.length) continue;
+    const pines = new THREE.InstancedMesh(pineGeo, pineMat, slice.m.length);
+    pines.name = 'pines';
+    slice.m.forEach((m, k) => { pines.setMatrixAt(k, m); pines.setColorAt(k, slice.c[k]); });
+    pines.instanceMatrix.needsUpdate = true;
+    if (pines.instanceColor) pines.instanceColor.needsUpdate = true;
+    pines.computeBoundingSphere();
+    group.add(pines);
+  }
 
   // the orchard: bare twigs in winter, blossom in spring
   const FRUIT = KIND === 'home' ? 160 : 0;   // the Marigold's orchard grows round the great lake only
@@ -294,9 +302,8 @@ export function createForest(seed: number): EnvPart {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= uBloom;');
   };
   bloomMat.customProgramCacheKey = () => 'env-bloom';
-  const trunks = new THREE.InstancedMesh(ft.wood, woodMat, Math.max(1, FRUIT));
-  const blooms = new THREE.InstancedMesh(ft.bloom, bloomMat, Math.max(1, FRUIT));
-  trunks.name = 'fruit-trees'; blooms.name = 'blossom';
+  // in slices round the lake like the pines (most of the orchard is behind the camera when it looks out from the cabin)
+  const orchard: { trunk: THREE.Matrix4[]; bloom: THREE.Matrix4[]; c: THREE.Color[] }[] = Array.from({ length: SLICES }, () => ({ trunk: [], bloom: [], c: [] }));
   let f = 0;
   for (let tries = 0; f < FRUIT && tries < 20000; tries++) {
     // most of the orchard stands in view of the cabin, the rest rings the lake
@@ -306,18 +313,27 @@ export function createForest(seed: number): EnvPart {
     if (nearCabin(x, z, 17)) continue;
     const sc = 1.0 + rand() * 0.7, y = terrainHeight(x, z, seed) - 0.1;
     e.set(0, rand() * Math.PI * 2, 0); q.setFromEuler(e);
-    trunks.setMatrixAt(f, m4.compose(p.set(x, y, z), q, s.setScalar(sc)));
-    blooms.setMatrixAt(f, m4.compose(p.set(x, y + 1.9 * sc, z), q, s.setScalar(sc)));
+    const slice = orchard[Math.min(SLICES - 1, Math.floor((a / (Math.PI * 2)) * SLICES))];
+    slice.trunk.push(new THREE.Matrix4().compose(p.set(x, y, z), q, s.setScalar(sc)));
+    slice.bloom.push(new THREE.Matrix4().compose(p.set(x, y + 1.9 * sc, z), q, s.setScalar(sc)));
     const pink = rand();
-    blooms.setColorAt(f, col.setRGB(1, 0.86 + pink * 0.14, 0.9 + pink * 0.1));
+    slice.c.push(new THREE.Color().setRGB(1, 0.86 + pink * 0.14, 0.9 + pink * 0.1));
     f++;
   }
-  trunks.count = blooms.count = f;
-  trunks.instanceMatrix.needsUpdate = blooms.instanceMatrix.needsUpdate = true;
-  if (blooms.instanceColor) blooms.instanceColor.needsUpdate = true;
-  trunks.frustumCulled = blooms.frustumCulled = false;
-  blooms.visible = false;
-  group.add(trunks, blooms);
+  const blooms: THREE.InstancedMesh[] = [];
+  for (const slice of orchard) {
+    if (!slice.trunk.length) continue;
+    const trunks = new THREE.InstancedMesh(ft.wood, woodMat, slice.trunk.length);
+    const bloom = new THREE.InstancedMesh(ft.bloom, bloomMat, slice.bloom.length);
+    trunks.name = 'fruit-trees'; bloom.name = 'blossom';
+    slice.trunk.forEach((m, k) => { trunks.setMatrixAt(k, m); bloom.setMatrixAt(k, slice.bloom[k]); bloom.setColorAt(k, slice.c[k]); });
+    trunks.instanceMatrix.needsUpdate = bloom.instanceMatrix.needsUpdate = true;
+    if (bloom.instanceColor) bloom.instanceColor.needsUpdate = true;
+    trunks.computeBoundingSphere(); bloom.computeBoundingSphere();
+    bloom.visible = false;
+    blooms.push(bloom);
+    group.add(trunks, bloom);
+  }
 
   return {
     object: group,
@@ -325,7 +341,7 @@ export function createForest(seed: number): EnvPart {
       uPine.value = sstep(0, 0.7, t);
       uWood.value = sstep(0.3, 0.9, t);
       uBloom.value = sstep(0.5, 1, t);
-      blooms.visible = uBloom.value > 0.001;
+      for (const b of blooms) b.visible = uBloom.value > 0.001;
     },
   };
 }

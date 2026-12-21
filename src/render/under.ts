@@ -1,7 +1,7 @@
 // What lies under the ice: the frozen finds and the ship, drawn into their own picture
 // that the ice shader looks through.
 import * as THREE from 'three';
-import { FINDS, WORLD } from '../core/config';
+import { FIND_BY_ID, WORLD } from '../core/config';
 import type { World } from '../core/world';
 
 /** Things under the ice look closer than they are (the ice bends the light): 1 / 1.31. */
@@ -85,15 +85,21 @@ export class FrozenFinds {
   private dummy = new THREE.Object3D();
   dirty = true;
 
-  constructor(private world: World, geometry: (type: string) => THREE.BufferGeometry, material: THREE.Material) {
-    for (const f of FINDS) {
-      const mesh = new THREE.InstancedMesh(geometry(f.id), material, f.count + 3);   // + the first trip's
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      mesh.layers.set(LAYER_UNDER);
-      this.meshes.set(f.id, mesh);
-      this.group.add(mesh);
-    }
+  /** The mesh of each kind of find is made the first time one of that kind is to be drawn (a lake has only some). */
+  constructor(private world: World, private geometry: (type: string) => THREE.BufferGeometry, private material: THREE.Material) {}
+
+  private meshOf(type: string): THREE.InstancedMesh | undefined {
+    let mesh = this.meshes.get(type);
+    if (mesh) return mesh;
+    const f = FIND_BY_ID[type];
+    if (!f) return undefined;
+    mesh = new THREE.InstancedMesh(this.geometry(f.id), this.material, f.count + 3);   // + the first trip's
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.layers.set(LAYER_UNDER);
+    this.meshes.set(f.id, mesh);
+    this.group.add(mesh);
+    return mesh;
   }
 
   setWorld(world: World): void { this.world = world; this.dirty = true; }
@@ -111,7 +117,7 @@ export class FrozenFinds {
       const dx = o.x - camX, dz = o.z - camZ;
       if (dx * dx + dz * dz > r2) continue;
       if (this.world.snowAt(o.x, o.z) > 215) continue;
-      const mesh = this.meshes.get(o.type);
+      const mesh = this.meshOf(o.type);
       if (!mesh || mesh.count >= mesh.instanceMatrix.count) continue;
       const d = this.dummy;
       d.position.set(o.x, -o.depthM * APPARENT, o.z);

@@ -7,10 +7,12 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "2.0.1",
-  "update_title": "The new lakes sound like themselves",
+  "version": "2.0.2",
+  "update_title": "Faster and smoother on phones",
   "notes": [
-    "High Tarn and Whalebone Bay now have their own recorded sounds: cold mountain wind over the tarn, and creaking sea ice, lapping water and a far-off whale in the bay."
+    "The game starts faster: the ice is now prepared while the lake is being built, and the sounds of the new lakes only download when you get there.",
+    "Smoother skating: the forest round the lake is only drawn where you can see it.",
+    "Easier on the battery: the title, menus and the cabin's shop no longer redraw the lake at full speed, and fast 90 and 120 Hz phone screens are held to 60 pictures a second."
   ],
   "score_order": "high",
   "score_format": "points",

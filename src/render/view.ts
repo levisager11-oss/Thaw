@@ -15,6 +15,7 @@ import {
 import { createPlane, createWhale, WHALE_BLOWHOLE } from './models/centre';
 import { MAX_LEADS } from './ice';
 import { Stage } from './stage';
+import type { TexPixels } from './texwork';
 import { FrozenFinds } from './under';
 
 export type CamMode = 'chase' | 'low' | 'side' | 'top' | 'orbit' | 'vista';
@@ -68,8 +69,9 @@ export class GameView {
   braking = false;
   private rigging: THREE.Object3D | null = null;
 
-  constructor(canvas: HTMLCanvasElement, private state: GameState, private world: World, private bus: Bus, quality: Quality) {
-    this.stage = new Stage(canvas, world, quality);
+  /** `pixels`: see Stage (null: the textures come later through stage.setTextures). */
+  constructor(canvas: HTMLCanvasElement, private state: GameState, private world: World, private bus: Bus, quality: Quality, pixels?: TexPixels | null) {
+    this.stage = new Stage(canvas, world, quality, pixels);
     const st = this.stage, scene = st.scene;
 
     this.buildLake(world);
@@ -129,6 +131,9 @@ export class GameView {
     this.stations.clear();
     this.camInit = false;
   }
+
+  /** Before the first picture: start compiling every shader, with the sky's light as it will be. */
+  prepare(): void { this.stage.prepare(skyTime(this.world.def, this.state.lake.time), this.look.spring); }
 
   setQuality(q: Quality): void { this.stage.setQuality(q); }
   resize(): void { this.stage.resize(); }

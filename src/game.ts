@@ -4,6 +4,7 @@ import { QUALITY, TOOLS, stationCost as _sc, type Quality, type StationKind, typ
 import { createBus } from './core/events';
 import { currentGoal } from './core/goals';
 import { createInput } from './core/input';
+import { Pacer } from './core/pace';
 import { LAKES, clockTime, type LakeId } from './core/lakes';
 import { createSim, type Sim } from './core/sim';
 import { applyLake, clearSave, lakeKind, loadGame, loadLake, loadSettings, newBody, newGame, readLake, saveGame, saveSettings } from './core/state';
@@ -11,6 +12,8 @@ import type { GameAPI, GameState, InputState, NetMsg, Settings, TouchInput } fro
 import { World } from './core/world';
 import { createNet } from './net/net';
 import { Recorder } from './record/recorder';
+import { cracksSize } from './render/stage';
+import { startTextures } from './render/texwork';
 import { CAM_MODES, GameView, SPRING, WINTER, type FinaleLook } from './render/view';
 import { connectToki } from './toki';
 import { createUI } from './ui/ui';
@@ -26,9 +29,18 @@ function startQuality(s: Settings): Quality {
   return small ? 'low' : 'medium';
 }
 
-export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void {
+/**
+ * Builds the game. `built` is called once the interface is in place; the promise is kept when the loop runs
+ * (the first picture waits for the ice's textures).
+ */
+export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, built?: () => void): Promise<void> {
   const qs = new URLSearchParams(location.search);
   const settings = loadSettings();
+  const quality0 = startQuality(settings);
+  // the ice's textures are made by workers while the lake, the land and the models are built here;
+  // a worker only gets going once this thread lets go for a moment, so wait for them to start (not for long)
+  const tex = startTextures(cracksSize(quality0));
+  await Promise.race([tex.running, new Promise<void>((go) => setTimeout(go, 120))]);
   const bus = createBus();
   const audio = createAudio(bus);
   const net = createNet(bus);
@@ -42,10 +54,11 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   const touch: TouchInput = { stickActive: false, stickX: 0, stickY: 0, drift: false, action: false, jumpQueued: false };
   const input = createInput(canvas, touch);
   let sim: Sim = createSim(state, world, bus, net);
-  const view = new GameView(canvas, state, world, bus, startQuality(settings));
+  const view = new GameView(canvas, state, world, bus, quality0, null);
   const recorder = new Recorder(canvas, bus);
   audio.setVolumes(settings.master, settings.sfx, settings.music);
-  // recorded ambience of the two mountain/sea lakes; loaded after the first tap, the made wind stays if a file fails
+  // recorded ambience of the two mountain/sea lakes; each is loaded after the first tap once the player is on its
+  // lake, and the made wind stays if a file fails
   audio.setSample('amb_tarn', `${import.meta.env.BASE_URL}audio/tarn.mp3`);
   audio.setSample('amb_bay', `${import.meta.env.BASE_URL}audio/bay.mp3`);
 
@@ -344,20 +357,53 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     return auto;
   }
 
+  // ---------- how often to draw ----------
+  // Calm screens (the title, a paused menu or card, the cabin's shop, the spring postcard) are drawn 30 times a
+  // second; play on a phone or tablet at most 60 (a 90 or 120 Hz screen would otherwise draw twice as often for
+  // nothing but heat). Elsewhere, and while recording, the picture follows the screen as before.
+  const touchDevice = matchMedia('(pointer: coarse)').matches;
+  function frameCap(): number {
+    if (state.recording) return 0;
+    if (state.mode === 'intro' || state.mode === 'spring') return 30;
+    const panel = uiRoot.dataset.panel;
+    if (state.mode === 'play' && (panel === 'shop' || ((panel === 'menu' || panel === 'card') && state.paused))) return 30;
+    return touchDevice ? 60 : 0;
+  }
+
   // ---------- quality that follows the frame rate ----------
-  const autoQ = { locked: settings.quality !== 'auto', acc: 0, n: 0, good: 0, downs: 0 };
-  function tuneQuality(realDt: number): void {
+  // Every 2 s: slow frames lower the resolution, then the quality; frames well inside the budget raise them again.
+  // Under the 60 cap on a faster screen the time between pictures says nothing about spare time, so a fence after
+  // each picture tells when the GPU was done: finished before the screen's next tick is what a fast frame used to be.
+  const autoQ = { locked: settings.quality !== 'auto', acc: 0, n: 0, good: 0, downs: 0, cap: -1, fast: 0, timed: 0 };
+  const gl = view.stage.renderer.getContext() as WebGL2RenderingContext;
+  let fence: WebGLSync | null = null, fenceAt = 0;
+  function startFence(now: number): void {
+    if (fence || typeof gl.fenceSync !== 'function') return;
+    try { fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); fenceAt = now; } catch { fence = null; }
+  }
+  function pollFence(now: number): void {
+    if (!fence) return;
+    const done = gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED;
+    if (!done && now - fenceAt < 250) return;
+    autoQ.timed++;
+    if (done && now - fenceAt < 13.5) autoQ.fast++;
+    gl.deleteSync(fence); fence = null;
+  }
+  function tuneQuality(realDt: number, cap: number): void {
     if (autoQ.locked || document.hidden) return;
+    if (cap !== autoQ.cap) { autoQ.cap = cap; autoQ.acc = 0; autoQ.n = 0; autoQ.good = 0; autoQ.fast = 0; autoQ.timed = 0; return; }
     autoQ.acc += realDt; autoQ.n++;
     if (autoQ.acc < 2) return;
     const ms = (autoQ.acc / autoQ.n) * 1000;
-    autoQ.acc = 0; autoQ.n = 0;
+    const fast = autoQ.timed > 20 && autoQ.fast >= autoQ.timed * 0.9;
+    autoQ.acc = 0; autoQ.n = 0; autoQ.fast = 0; autoQ.timed = 0;
     const st = view.stage, tier = QUALITY.indexOf(st.quality);
-    if (ms > 24) {
+    const slow = cap > 0 && cap < 60 ? 1450 / cap : 24;   // 30 a second: below about 20
+    if (ms > slow) {
       autoQ.good = 0;
       if (st.resScale > 0.62) { st.resScale = Math.max(0.6, st.resScale - 0.14); view.resize(); }
       else if (tier > 0) { view.setQuality(QUALITY[tier - 1]); st.resScale = 0.85; view.resize(); autoQ.downs++; }
-    } else if (ms < 13.5) {
+    } else if ((cap === 0 || cap >= 60) && (ms < 13.5 || (cap === 60 && fast))) {
       autoQ.good++;
       if (st.resScale < 1 && autoQ.good >= 2) { st.resScale = Math.min(1, st.resScale + 0.14); view.resize(); autoQ.good = 0; }
       else if (st.resScale >= 1 && autoQ.good >= 4 && tier < QUALITY.length - 1 && autoQ.downs === 0) { view.setQuality(QUALITY[tier + 1]); view.resize(); autoQ.good = 0; }
@@ -367,13 +413,20 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   // ---------- the loop ----------
   const ui = createUI(api, uiRoot);
   let last = performance.now(), introT = 0, frames = 0, guideT = 0;
+  const pacer = new Pacer();
   window.addEventListener('resize', () => view.resize());
   let manual = false;   // promo scripts and tests drive the frames themselves
   function frame(now: number): void {
     requestAnimationFrame(frame);
+    pollFence(now);
+    if (manual) { last = now; return; }
+    const cap = frameCap();
+    if (!pacer.draw(now, cap)) return;
     const realDt = Math.min(0.25, (now - last) / 1000);
     last = now;
-    if (!manual) tick(Math.min(0.1, realDt), realDt);
+    tick(Math.min(0.1, realDt), realDt);
+    if (cap === 60) startFence(now);
+    tuneQuality(realDt, cap);
   }
   function tick(dt: number, realDt: number): void {
     input.frame(dt);
@@ -400,10 +453,8 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     ui.frame(dt);
     recorder.frame(state.recording);
     if ((saveT += realDt) > 15 && state.mode !== 'intro') save();
-    if (!manual) tuneQuality(realDt);
     (window as any).__frames = ++frames;
   }
-  requestAnimationFrame(frame);
 
   // for tests and promo scripts
   (window as any).__thaw = {
@@ -414,4 +465,12 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     pilot(on: boolean) { autopilot = on; },
   };
   void _sc;
+
+  view.prepare();
+  performance.mark?.('thaw-built');
+  built?.();
+  const pixels = await tex.ready;
+  performance.mark?.('thaw-textures');
+  view.stage.setTextures(pixels);
+  requestAnimationFrame(frame);
 }
