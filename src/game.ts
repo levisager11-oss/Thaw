@@ -57,7 +57,8 @@ export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, 
   const view = new GameView(canvas, state, world, bus, quality0, null);
   const recorder = new Recorder(canvas, bus);
   audio.setVolumes(settings.master, settings.sfx, settings.music);
-  // recorded ambience of the two mountain/sea lakes; loaded after the first tap, the made wind stays if a file fails
+  // recorded ambience of the two mountain/sea lakes; each is loaded after the first tap once the player is on its
+  // lake, and the made wind stays if a file fails
   audio.setSample('amb_tarn', `${import.meta.env.BASE_URL}audio/tarn.mp3`);
   audio.setSample('amb_bay', `${import.meta.env.BASE_URL}audio/bay.mp3`);
 

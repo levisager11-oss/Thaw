@@ -45,6 +45,8 @@ export function createAudio(bus: Bus): AudioAPI {
   const state: SfxState = { finale: -1 };
   const pendingTracks = new Map<Mood, string | null>();
   const pendingSamples = new Map<string, string | null>();
+  // a lake's recorded ambience (amb_<lake>) is fetched only once the player is on that lake, after the first tap
+  const lakeSamples = new Map<string, string>();
   let hidden = false, asleep = false, pausedFor = 0, since = 0;
 
   const applyVolumes = () => {
@@ -124,6 +126,8 @@ export function createAudio(bus: Bus): AudioAPI {
 
     frame(dt, s) {
       if (!engine || hidden) return;
+      const amb = lakeSamples.size ? lakeSamples.get('amb_' + s.lake) : undefined;
+      if (amb) { lakeSamples.delete('amb_' + s.lake); loadSample('amb_' + s.lake, amb); }
       // a long pause puts the engine to sleep; anything else wakes it
       if (s.paused) { pausedFor += dt; if (pausedFor > SLEEP_AFTER_S) { sleep(); return; } }
       else if (pausedFor > 0 || asleep) { pausedFor = 0; wake(); }
@@ -155,6 +159,10 @@ export function createAudio(bus: Bus): AudioAPI {
     },
 
     setSample(name, url) {
+      if (name.startsWith('amb_')) {
+        lakeSamples.delete(name);
+        if (url) { lakeSamples.set(name, url); return; }
+      }
       if (!engine) { pendingSamples.set(name, url); return; }
       loadSample(name, url);
     },

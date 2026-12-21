@@ -176,3 +176,24 @@ describe('audio', () => {
     expect(errors).toEqual([]);
   });
 });
+
+describe('recorded ambience', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  it('is fetched only on its own lake, after the first tap', async () => {
+    const fetched: string[] = [];
+    vi.stubGlobal('AudioContext', FakeAudioContext);
+    vi.stubGlobal('fetch', (url: string) => { fetched.push(url); return Promise.resolve({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }); });
+    const audio = createAudio(createBus());
+    audio.setSample('amb_tarn', 'tarn.mp3');
+    audio.setSample('amb_bay', 'bay.mp3');
+    const s = { speed: 0, slip: 0, airborne: false, cutting: false, tool: 0, night: 0, zone: 1, paused: false, spring: false, lake: 'home' as const };
+    audio.frame(0.1, s);
+    audio.unlock();
+    for (let i = 0; i < 5; i++) audio.frame(0.1, s);
+    expect(fetched).toEqual([]);
+    for (let i = 0; i < 5; i++) audio.frame(0.1, { ...s, lake: 'tarn' });
+    expect(fetched).toEqual(['tarn.mp3']);
+    for (let i = 0; i < 5; i++) audio.frame(0.1, { ...s, lake: 'bay' });
+    expect(fetched).toEqual(['tarn.mp3', 'bay.mp3']);
+  });
+});

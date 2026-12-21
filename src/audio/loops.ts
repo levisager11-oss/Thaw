@@ -25,7 +25,7 @@ export class Loops {
   private windLp: BiquadFilterNode; private windGain: GainNode;
   private water: { gain: GainNode } | null = null;
   private tool: ToolLoop | null = null;
-  private amb = new Map<string, { src: AudioBufferSourceNode; gain: GainNode }>();
+  private amb = new Map<string, { src: AudioBufferSourceNode; gain: GainNode; off: number }>();
   private pickT = 0;
   private birdT = 3;
 
@@ -83,7 +83,7 @@ export class Loops {
 
     const spring = s.spring ? 1 : 0;
     // the new lakes' recorded ambience takes over from the made wind once it has loaded
-    const recorded = this.frameAmbience(s);
+    const recorded = this.frameAmbience(dt, s);
     kit.aim(this.windGain.gain, (0.016 + 0.055 * sp + 0.028 * clamp(s.night, 0, 1)) * (1 - 0.5 * spring) * (recorded ? 0.3 : 1), 0.5);
     kit.aim(this.windLp.frequency, 380 + 950 * sp, 0.4);
 
@@ -92,8 +92,8 @@ export class Loops {
   }
 
   // ---------- recorded ambience ----------
-  /** Fades each lake's loop in on its own lake and out elsewhere. Returns whether one is playing here. */
-  private frameAmbience(s: FrameState): boolean {
+  /** Fades each lake's loop in on its own lake and out elsewhere (and stops it once silent). Returns whether one is playing here. */
+  private frameAmbience(dt: number, s: FrameState): boolean {
     const kit = this.kit;
     let here = false;
     for (const [lake, def] of Object.entries(AMBIENCE)) {
@@ -107,10 +107,16 @@ export class Loops {
         const gain = kit.ctx.createGain(); gain.gain.value = 0;
         src.connect(gain); gain.connect(kit.loops);
         src.start();
-        a = { src, gain };
+        a = { src, gain, off: 0 };
         this.amb.set(lake, a);
       }
       kit.aim(a.gain.gain, on ? def.level : 0, on ? 1.2 : 0.6);
+      a.off = on ? 0 : a.off + dt;
+      if (a.off > 5) {
+        // faded out long ago: a silent loop still costs the sound card its mixing
+        try { a.src.stop(); a.src.disconnect(); a.gain.disconnect(); } catch { /* gone */ }
+        this.amb.delete(lake);
+      }
       if (on) here = true;
     }
     return here;
