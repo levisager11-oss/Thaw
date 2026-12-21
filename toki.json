@@ -10,7 +10,8 @@
   "version": "2.0.3",
   "update_title": "Battery saver for long games",
   "notes": [
-    "New Battery saver switch in Settings: calmer 30 pictures a second and less detail, for long games on a phone. It is off until you turn it on."
+    "New Battery saver switch in Settings: calmer 30 pictures a second and less detail, for long games on a phone. It is off until you turn it on.",
+    "Fixed: in the small game window on a phone, the title's buttons (Start skating, Join a friend, Settings) sat past the edge of the screen. They now fit, and Settings opens fully on screen."
   ],
   "score_order": "high",
   "score_format": "points",
