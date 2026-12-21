@@ -881,6 +881,20 @@
   .thaw-ui .tbtn-jump { bottom: calc(var(--pad-b) + 96px); }
 }
 
+/* Toki's small box on a phone (about 390x291): one column, so the title's buttons stay on screen.
+   Once the story has played, the buttons take the story's place. */
+@media (max-height: 480px) and (max-width: 560px) {
+  .thaw-ui .intro-inner { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "lines"; row-gap: 8px; width: 100%; }
+  .thaw-ui .title { font-size: clamp(56px, 25vh, 96px); }
+  .thaw-ui .intro-lines { font-size: 13px; }
+  .thaw-ui .intro-actions { grid-area: lines; align-self: start; gap: 10px; }
+  .thaw-ui .intro.ready .intro-lines { visibility: hidden; }
+  .thaw-ui .btn.big { min-height: 48px; font-size: 22px; }
+}
+@media (max-height: 480px) and (max-width: 360px) {
+  .thaw-ui .title { font-size: 50px; }
+}
+
 /* very large screens: scale the HUD up a little */
 @media (min-width: 2200px) and (min-height: 1200px) {
   .thaw-ui .hud, .thaw-ui .popups { zoom: 1.35; }

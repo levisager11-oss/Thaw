@@ -57,6 +57,7 @@ export interface Settings {
   master: number; sfx: number; music: number; // 0 to 1
   invertSteer: boolean;
   camShake: boolean;
+  batterySaver: boolean;   // draw at most 30 a second at the lowest quality (drawing only)
   name: string;
 }
 

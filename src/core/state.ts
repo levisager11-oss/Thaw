@@ -15,7 +15,7 @@ function store(): Storage | null {
 
 // ---------- settings ----------
 export function defaultSettings(): Settings {
-  return { quality: 'auto', master: 0.8, sfx: 0.9, music: 0.6, invertSteer: false, camShake: true, name: '' };
+  return { quality: 'auto', master: 0.8, sfx: 0.9, music: 0.6, invertSteer: false, camShake: true, batterySaver: false, name: '' };
 }
 
 export function loadSettings(): Settings {
@@ -30,6 +30,7 @@ export function loadSettings(): Settings {
       master: num(s.master, d.master, 0, 1), sfx: num(s.sfx, d.sfx, 0, 1), music: num(s.music, d.music, 0, 1),
       invertSteer: s.invertSteer === true,
       camShake: s.camShake !== false,
+      batterySaver: s.batterySaver === true,
       name: typeof s.name === 'string' ? s.name.slice(0, 24) : '',
     };
   } catch { return d; }

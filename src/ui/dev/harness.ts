@@ -36,7 +36,7 @@ const state: GameState = {
   body: { x: 60, z: 250, y: 0, vx: 0, vz: 0, vy: 0, heading: 2.4, speed: 14.2, slip: 0, lean: 0, airborne: false, spin: 0, drifting: false, driftM: 0, cutting: q.get('cut') === '1', cutProgress: 0.62, cutCell: -1, flow: rich ? 3.4 : 0, stride: 0, inWaterT: 0 },
   sled: { x: 60, z: 254, heading: 2.4 },
   remotes: new Map(),
-  settings: { quality: 'auto', master: 0.8, sfx: 0.9, music: 0.6, invertSteer: false, camShake: true, name: 'Levi' },
+  settings: { quality: 'auto', master: 0.8, sfx: 0.9, music: 0.6, invertSteer: false, camShake: true, batterySaver: false, name: 'Levi' },
   mode, paused: false, zone: 3, nearShore: q.get('shore') === '1', recording: false, guest: false, hullFreed: rich ? 12 : 0,
   star: q.get('star') === '1' ? { x: 150, z: 120, age: 12, life: 70 } : null,
   gust: null, creak: 0,

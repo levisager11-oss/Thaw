@@ -1,6 +1,6 @@
 // How often the picture is drawn on screens of different speeds (src/core/pace.ts).
 import { describe, expect, it } from 'vitest';
-import { Pacer } from '../src/core/pace';
+import { Pacer, capFor, mayRaiseQuality, saverRatio, startQualityFor } from '../src/core/pace';
 
 /** Pictures drawn in 10 s of animation frames at `hz`, with a little jitter on the frame times. */
 function drawn(hz: number, cap: number, jitter = 0.4, from = 0): number {
@@ -46,5 +46,39 @@ describe('Pacer', () => {
     expect(p.draw(5000, 60)).toBe(true);           // the tab was away
     expect(p.draw(5000 + 8.3, 60)).toBe(false);    // a 120 Hz frame later: too soon
     expect(p.draw(5000 + 16.7, 60)).toBe(true);
+  });
+});
+
+describe('battery saver', () => {
+  const base = { recording: false, calm: false, touch: false, saver: false };
+  it('holds everything to 30 a second, on phones and desktops', () => {
+    for (const touch of [true, false]) for (const calm of [true, false]) expect(capFor({ ...base, touch, calm, saver: true })).toBe(30);
+  });
+  it('leaves recording alone', () => {
+    expect(capFor({ ...base, recording: true, saver: true })).toBe(0);
+  });
+  it('without it nothing changes: desktops follow the screen, phones 60, calm screens 30', () => {
+    expect(capFor(base)).toBe(0);
+    expect(capFor({ ...base, touch: true })).toBe(60);
+    expect(capFor({ ...base, calm: true })).toBe(30);
+  });
+  it('draws about 30 a second on fast screens', () => {
+    for (const hz of [60, 120, 144]) {
+      const fps = drawn(hz, capFor({ ...base, saver: true }));
+      expect(fps).toBeGreaterThan(29);
+      expect(fps).toBeLessThanOrEqual(31);
+    }
+  });
+  it('takes the lowest quality whatever was chosen, and does not let it be raised', () => {
+    for (const q of ['auto', 'low', 'medium', 'high'] as const) expect(startQualityFor(q, false, true)).toBe('low');
+    expect(startQualityFor('auto', false, false)).toBe('medium');
+    expect(startQualityFor('auto', true, false)).toBe('low');
+    expect(startQualityFor('high', true, false)).toBe('high');
+    expect(mayRaiseQuality(true)).toBe(false);
+    expect(mayRaiseQuality(false)).toBe(true);
+  });
+  it('limits the pixel ratio to 1.5', () => {
+    expect(Math.min(3, saverRatio(true))).toBe(1.5);
+    expect(Math.min(3, saverRatio(false))).toBe(3);
   });
 });

@@ -437,6 +437,16 @@ describe('saving', () => {
     mem.set('thaw-settings-v1', '{"master": 7, "quality": "ultra"}');
     expect(loadSettings()).toMatchObject({ master: 1, quality: 'auto' });
   });
+
+  it('keeps the battery saver, off for old saves', () => {
+    expect(defaultSettings().batterySaver).toBe(false);
+    mem.set('thaw-settings-v1', '{"master": 0.5, "quality": "low"}');
+    expect(loadSettings().batterySaver).toBe(false);
+    saveSettings({ ...defaultSettings(), batterySaver: true });
+    expect(loadSettings().batterySaver).toBe(true);
+    mem.set('thaw-settings-v1', '{"batterySaver": "yes"}');
+    expect(loadSettings().batterySaver).toBe(false);
+  });
 });
 
 describe('co-op', () => {
