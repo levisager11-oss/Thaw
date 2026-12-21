@@ -5,6 +5,7 @@ import {
 } from '../core/config';
 import { LAKES, LAKE_IDS, findsOf, type LakeId } from '../core/lakes';
 import { orderName } from '../core/orders';
+import { qualityLocked } from '../core/pace';
 import { STORY, TIPS } from '../core/story';
 import type { Settings } from '../core/types';
 import type { Ctx, MenuView } from './ctx';
@@ -430,12 +431,23 @@ export function createPanels(ctx: Ctx) {
     const set = <K extends keyof Settings>(k: K, v: Settings[K]) => game.setSetting(k, v);
 
     const seg = h('div', 'seg');
+    const qualityHint = h('small', null, '');
     const opts: (Settings['quality'])[] = ['auto', ...QUALITY];
     const segBtns = opts.map((q) => button('seg-btn' + (s.quality === q ? ' on' : ''), [q[0].toUpperCase() + q.slice(1)], () => {
+      if (qualityLocked(st.settings.batterySaver)) return;
       ctx.sound('click'); set('quality', q);
       segBtns.forEach((b, i) => b.classList.toggle('on', opts[i] === q));
     }));
     seg.append(...segBtns);
+    /** Dim and lock the quality choice while the battery saver is on; the player's own choice stays marked. */
+    const lockSeg = () => {
+      const locked = qualityLocked(st.settings.batterySaver);
+      seg.classList.toggle('locked', locked);
+      seg.setAttribute('aria-disabled', String(locked));
+      qualityHint.textContent = locked ? 'Locked while Battery saver is on' : 'Auto picks what runs smoothly on this device';
+      segBtns.forEach((b) => { b.disabled = locked; });
+    };
+    lockSeg();
 
     const slider = (label: string, key: 'master' | 'sfx' | 'music') => {
       const input = h('input', 'range');
@@ -452,12 +464,13 @@ export function createPanels(ctx: Ctx) {
       const b = button('switch' + (s[key] ? ' on' : ''), [h('i')], () => {
         const on = !st.settings[key];
         ctx.sound('click'); set(key, on); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on));
+        if (key === 'batterySaver') lockSeg();
       }, label);
       b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(s[key]));
       return h('div', 'field', h('span', 'field-label', label, h('small', null, sub)), b);
     };
     return h('div', 'settings',
-      h('div', 'field col', h('span', 'field-label', 'Picture quality', h('small', null, 'Auto picks what runs smoothly on this device')), seg),
+      h('div', 'field col', h('span', 'field-label', 'Picture quality', qualityHint), seg),
       slider('Volume', 'master'), slider('Sounds', 'sfx'), slider('Music', 'music'),
       sw('Invert steering', 'Swap left and right', 'invertSteer'),
       sw('Camera shake', 'On landings and when the ice cracks', 'camShake'),
