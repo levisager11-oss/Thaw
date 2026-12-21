@@ -11,6 +11,8 @@ import type { GameAPI, GameState, InputState, NetMsg, Settings, TouchInput } fro
 import { World } from './core/world';
 import { createNet } from './net/net';
 import { Recorder } from './record/recorder';
+import { cracksSize } from './render/stage';
+import { startTextures } from './render/texwork';
 import { CAM_MODES, GameView, SPRING, WINTER, type FinaleLook } from './render/view';
 import { connectToki } from './toki';
 import { createUI } from './ui/ui';
@@ -26,9 +28,18 @@ function startQuality(s: Settings): Quality {
   return small ? 'low' : 'medium';
 }
 
-export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void {
+/**
+ * Builds the game. `built` is called once the interface is in place; the promise is kept when the loop runs
+ * (the first picture waits for the ice's textures).
+ */
+export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, built?: () => void): Promise<void> {
   const qs = new URLSearchParams(location.search);
   const settings = loadSettings();
+  const quality0 = startQuality(settings);
+  // the ice's textures are made by workers while the lake, the land and the models are built here;
+  // a worker only gets going once this thread lets go for a moment, so wait for them to start (not for long)
+  const tex = startTextures(cracksSize(quality0));
+  await Promise.race([tex.running, new Promise<void>((go) => setTimeout(go, 120))]);
   const bus = createBus();
   const audio = createAudio(bus);
   const net = createNet(bus);
@@ -42,7 +53,7 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
   const touch: TouchInput = { stickActive: false, stickX: 0, stickY: 0, drift: false, action: false, jumpQueued: false };
   const input = createInput(canvas, touch);
   let sim: Sim = createSim(state, world, bus, net);
-  const view = new GameView(canvas, state, world, bus, startQuality(settings));
+  const view = new GameView(canvas, state, world, bus, quality0, null);
   const recorder = new Recorder(canvas, bus);
   audio.setVolumes(settings.master, settings.sfx, settings.music);
   // recorded ambience of the two mountain/sea lakes; loaded after the first tap, the made wind stays if a file fails
@@ -403,7 +414,6 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     if (!manual) tuneQuality(realDt);
     (window as any).__frames = ++frames;
   }
-  requestAnimationFrame(frame);
 
   // for tests and promo scripts
   (window as any).__thaw = {
@@ -414,4 +424,12 @@ export function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement): void 
     pilot(on: boolean) { autopilot = on; },
   };
   void _sc;
+
+  view.prepare();
+  performance.mark?.('thaw-built');
+  built?.();
+  const pixels = await tex.ready;
+  performance.mark?.('thaw-textures');
+  view.stage.setTextures(pixels);
+  requestAnimationFrame(frame);
 }

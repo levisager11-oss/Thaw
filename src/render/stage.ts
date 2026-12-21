@@ -10,11 +10,15 @@ import type { LakeId } from '../core/lakes';
 import { CUT_SOLID, type World } from '../core/world';
 import { createIceMaterial, createIceMesh, makeIceUniforms, MAX_LAMPS, MAX_SHADOWS, MAX_SPRINGS, type IceQuality, type IceUniforms } from './ice';
 import { applyDaylight, computeDaylight, createSkyDome, makeDaylight, makeSkyUniforms, type Daylight, type SkyUniforms } from './sky';
-import { makeBubbles, makeCracks, makeFloes, makeNoise } from './textures';
+import type { TexKind } from './texgen';
+import type { TexPixels } from './texwork';
+import { makeTexture, setPixels } from './textures';
 import { Trails, TRAIL_SIZE } from './trails';
 import { createUnderMaterial, LAYER_REFLECT, LAYER_UNDER, makeUnderUniforms, type UnderUniforms } from './under';
 
 interface Tier extends IceQuality { pixelRatio: number; maxPixels: number; bloom: boolean; msaa: number; reflScale: number; underScale: number; trail: number; cracks: number }
+/** The size of the crack texture a quality starts with (it stays when the quality changes). */
+export function cracksSize(q: Quality): number { return TIERS[q].cracks; }
 const TIERS: Record<Quality, Tier> = {
   low: { pixelRatio: 1, maxPixels: 1280 * 720, crackSteps: 2, bubbleSteps: 2, auroraSteps: 4, reflection: false, caustics: false, bloom: false, msaa: 0, reflScale: 0, underScale: 0.5, trail: 512, cracks: 512 },
   medium: { pixelRatio: 1.5, maxPixels: 1920 * 1080, crackSteps: 4, bubbleSteps: 3, auroraSteps: 6, reflection: true, caustics: true, bloom: true, msaa: 2, reflScale: 0.4, underScale: 0.5, trail: 1024, cracks: 1024 },
@@ -86,7 +90,7 @@ export class Stage {
   time = 0;
   spring = 0;
   private world: World;
-  private noise: THREE.Texture; private cracks: THREE.Texture; private bubbles: THREE.Texture; private floes: THREE.Texture;
+  private noise: THREE.DataTexture; private cracks: THREE.DataTexture; private bubbles: THREE.DataTexture; private floes: THREE.DataTexture;
   private snowTex: THREE.DataTexture; private cutTex: THREE.DataTexture; private depthTex: THREE.DataTexture;
   private cutData = new Uint8Array(GRID * GRID);
   private iceMesh: THREE.Mesh; private skyDome: THREE.Mesh;
@@ -101,7 +105,11 @@ export class Stage {
   private envDome: THREE.Mesh;
   private tmpV = new THREE.Vector3(); private tmpT = new THREE.Vector3();
 
-  constructor(readonly canvas: HTMLCanvasElement, world: World, quality: Quality) {
+  /**
+   * `pixels`: the textures' pixels if they are made already (texwork.ts), null if they come later through
+   * setTextures (nothing may be drawn before), or left out to make them here and now.
+   */
+  constructor(readonly canvas: HTMLCanvasElement, world: World, quality: Quality, pixels?: TexPixels | null) {
     this.world = world;
     this.quality = quality;
     this.tier = TIERS[quality];
@@ -111,10 +119,11 @@ export class Stage {
     this.renderer.autoClear = true;
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
-    this.noise = makeNoise(aniso);
-    this.cracks = makeCracks(aniso, this.tier.cracks);
-    this.bubbles = makeBubbles(aniso);
-    this.floes = makeFloes(aniso);
+    const px = (k: TexKind) => (pixels === undefined ? undefined : pixels ? pixels[k] : null);
+    this.noise = makeTexture('noise', aniso, undefined, px('noise'));
+    this.cracks = makeTexture('cracks', aniso, this.tier.cracks, px('cracks'));
+    this.bubbles = makeTexture('bubbles', aniso, undefined, px('bubbles'));
+    this.floes = makeTexture('floes', aniso, undefined, px('floes'));
     this.sky = makeSkyUniforms(this.noise);
     this.ice = makeIceUniforms(this.sky);
     this.under = makeUnderUniforms();
@@ -158,6 +167,29 @@ export class Stage {
 
     this.buildPost();
     this.resize();
+    // the GPU can start on the big shaders (the ice, the sky) while the rest of the game is built
+    this.precompile();
+  }
+
+  /**
+   * Hand the shaders of everything in the scene to the GPU to compile, without waiting for them: it works on them
+   * while the game goes on building, instead of all at once when the first picture is drawn.
+   */
+  precompile(): void {
+    try { this.renderer.compile(this.scene, this.camera); } catch (err) { console.warn('[thaw] precompile', err); }
+  }
+
+  /** Get ready for the first picture: the sky's light for shiny things, and every shader on its way. */
+  prepare(time: number, spring: number): void {
+    this.setTime(time, spring);
+    this.updateEnv();
+    this.envTimer = 6;
+    this.precompile();
+  }
+
+  /** The textures' pixels, made by the workers while the game started. */
+  setTextures(p: TexPixels): void {
+    setPixels(this.noise, p.noise); setPixels(this.cracks, p.cracks); setPixels(this.bubbles, p.bubbles); setPixels(this.floes, p.floes);
   }
 
   /** Swap in another lake (a friend's, or a new game). */
