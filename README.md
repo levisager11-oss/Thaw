@@ -44,6 +44,8 @@ Menu → *Promo recording mode* hides the interface. Then:
 
 Opening the game with `?promo=1` starts in this mode, `?demo=1` also switches the autopilot on.
 
+`?record=1&scene=<0-4>&seed=<number>` is for [toki-clips](https://github.com/levisager11-oss/toki-clips), which films the daily promo videos: one scene plays by itself with no interface, the same way for the same seed (`src/record/promo.ts`). Players never load that code.
+
 `promo/` holds the cover picture, screenshots and a short clip (`thaw-promo.mp4`), all taken from the game itself.
 
 ## Develop

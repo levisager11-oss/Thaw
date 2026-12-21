@@ -41,3 +41,6 @@ export const mayRaiseQuality = (saver: boolean): boolean => !saver;
 
 /** The pixel ratio limit of the drawing: 1.5 under the battery saver, none otherwise. */
 export const saverRatio = (saver: boolean): number => (saver ? 1.5 : Infinity);
+
+/** Whether the picture-quality choice is locked: under the battery saver the lowest quality is always used (the player's own choice is kept and comes back when the saver is off). */
+export const qualityLocked = (saver: boolean): boolean => saver;

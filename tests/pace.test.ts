@@ -1,6 +1,6 @@
 // How often the picture is drawn on screens of different speeds (src/core/pace.ts).
 import { describe, expect, it } from 'vitest';
-import { Pacer, capFor, mayRaiseQuality, saverRatio, startQualityFor } from '../src/core/pace';
+import { Pacer, capFor, mayRaiseQuality, qualityLocked, saverRatio, startQualityFor } from '../src/core/pace';
 
 /** Pictures drawn in 10 s of animation frames at `hz`, with a little jitter on the frame times. */
 function drawn(hz: number, cap: number, jitter = 0.4, from = 0): number {
@@ -80,5 +80,16 @@ describe('battery saver', () => {
   it('limits the pixel ratio to 1.5', () => {
     expect(Math.min(3, saverRatio(true))).toBe(1.5);
     expect(Math.min(3, saverRatio(false))).toBe(3);
+  });
+});
+
+describe('battery saver and the quality choice', () => {
+  it('locks the choice while on, and the player\'s own choice comes back when off', () => {
+    expect(qualityLocked(true)).toBe(true);
+    expect(qualityLocked(false)).toBe(false);
+    for (const q of ['auto', 'low', 'medium', 'high'] as const) {
+      expect(startQualityFor(q, false, true)).toBe('low');
+      expect(startQualityFor(q, false, false)).toBe(q === 'auto' ? 'medium' : q);
+    }
   });
 });

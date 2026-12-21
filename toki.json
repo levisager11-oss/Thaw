@@ -7,11 +7,10 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "2.0.3",
-  "update_title": "Battery saver for long games",
+  "version": "2.0.4",
+  "update_title": "Battery saver sets the quality",
   "notes": [
-    "New Battery saver switch in Settings: calmer 30 pictures a second and less detail, for long games on a phone. It is off until you turn it on.",
-    "Fixed: in the small game window on a phone, the title's buttons (Start skating, Join a friend, Settings) sat past the edge of the screen. They now fit, and Settings opens fully on screen."
+    "While Battery saver is on, the Picture quality choice is dimmed and locked. Turn the saver off and your own choice is back."
   ],
   "score_order": "high",
   "score_format": "points",
