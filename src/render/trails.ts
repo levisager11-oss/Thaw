@@ -16,6 +16,8 @@ export class Trails {
   private segs: Seg[] = [];
   private texel: number;
   private first = true;
+  /** Seconds until the last glow has faded out of the picture. */
+  private glowLeft = 0;
   static MAX_SEGS = 64;
 
   constructor(readonly size: number) {
@@ -64,6 +66,9 @@ export class Trails {
   update(renderer: THREE.WebGLRenderer, dt: number, x: number, z: number): void {
     const nx = Math.round(x / this.texel) * this.texel, nz = Math.round(z / this.texel) * this.texel;
     const shiftX = (nx - this.centre.x) / TRAIL_SIZE, shiftZ = (nz - this.centre.y) / TRAIL_SIZE;
+    // nothing new, nothing moved and no glow left to fade (or the game stands still): the picture stays as it is
+    if (!this.first && this.segs.length === 0 && shiftX === 0 && shiftZ === 0 && (this.glowLeft <= 0 || dt === 0)) return;
+    this.glowLeft -= dt;
     this.centre.set(nx, nz);
     const prev = renderer.getRenderTarget();
     const prevAuto = renderer.autoClear;
@@ -95,6 +100,7 @@ export class Trails {
         this.attr[n * 3] = v[2]; this.attr[n * 3 + 1] = s.scratch; this.attr[n * 3 + 2] = s.glow;
         n++;
       }
+      if (s.glow > 0) this.glowLeft = 3;   // the fade takes about 2 s
     }
     this.segs.length = 0;
     if (n > 0) {

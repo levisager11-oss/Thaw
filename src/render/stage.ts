@@ -322,7 +322,9 @@ export class Stage {
 
   private updateEnv(): void {
     const old = this.envRT;
-    this.envRT = this.pmrem.fromScene(this.envScene, 0, 0.1, 100);
+    // the low quality (phones) takes a smaller sky picture: a quarter of the GPU's work, and the rough and small
+    // shiny things it lights look the same
+    this.envRT = this.pmrem.fromScene(this.envScene, 0, 0.1, 100, { size: this.quality === 'low' ? 128 : 256 });
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = 0.55;
     old?.dispose();

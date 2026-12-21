@@ -14,6 +14,8 @@ export class Particles {
   private grav = new Float32Array(MAX);
   private next = 0;
   private mat: THREE.ShaderMaterial;
+  /** Whether any particle may still be alive; while none is, nothing is moved, sent to the GPU or drawn. */
+  private awake = false;
 
   constructor() {
     const geo = new THREE.BufferGeometry();
@@ -48,6 +50,7 @@ export class Particles {
     this.points = new THREE.Points(geo, this.mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 20;
+    this.points.visible = false;
   }
 
   setLight(c: THREE.Color, pixelScale: number): void {
@@ -62,6 +65,7 @@ export class Particles {
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b; this.col[i * 4 + 3] = glow;
     this.misc[i * 3] = size; this.misc[i * 3 + 1] = 1; this.misc[i * 3 + 2] = drag;
     this.life[i] = life; this.grav[i] = gravity;
+    this.awake = true; this.points.visible = true;
   }
 
   /** A burst in a cone around a direction. */
@@ -77,9 +81,12 @@ export class Particles {
   }
 
   update(dt: number): void {
+    if (!this.awake) return;
+    let alive = 0;
     for (let i = 0; i < MAX; i++) {
       let l = this.misc[i * 3 + 1];
       if (l <= 0) continue;
+      alive++;
       l -= dt / this.life[i];
       this.misc[i * 3 + 1] = l;
       const drag = Math.exp(-this.misc[i * 3 + 2] * dt);
@@ -92,6 +99,8 @@ export class Particles {
     }
     const g = this.points.geometry;
     g.attributes.position.needsUpdate = true; g.attributes.aCol.needsUpdate = true; g.attributes.aMisc.needsUpdate = true;
+    // all gone (this last upload hands the GPU their ends): rest until the next spawn
+    if (alive === 0) { this.awake = false; this.points.visible = false; }
   }
 }
 
