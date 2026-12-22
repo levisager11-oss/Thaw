@@ -61,6 +61,10 @@
 
   /* ================================================================ on the ice */
   .hud { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity 0.5s var(--ease), visibility 0s 0.5s; z-index: 10; }
+  /* with the touch controls (z 20) the HUD's parts stay under them, except the bottom bar (Trade, build), which
+     must take its own taps: the stick zone covers the lower left half */
+  &.touch .hud { z-index: auto; }
+  &.touch .hud-bottom { z-index: 21; }
   .hud::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 150px; background: linear-gradient(rgba(10, 24, 38, 0.5), rgba(10, 24, 38, 0.22) 45%, transparent); }
   &.m-play:not(.rec) .hud { opacity: 1; visibility: visible; transition: opacity 0.5s var(--ease); }
   &.m-play[data-panel="menu"] .hud, &.m-play[data-panel="card"] .hud, &.m-play[data-panel="shop"] .hud { opacity: 0; }
@@ -605,7 +609,7 @@
   .intro-actions .btn-row { margin: 0; }
   .intro-actions .error { margin: 0; max-width: 360px; background: #f6dcd4; }
   .intro-hint { position: absolute; left: 0; right: 0; bottom: calc(var(--pad-b) + 10px); text-align: center; font: 500 16px/1 var(--font); color: var(--snow); text-shadow: 0 1px 3px rgba(6, 16, 26, 0.9); animation: thaw-hint 2s ease-in-out infinite; }
-  .intro.ready .intro-hint { opacity: 0; animation: none; }
+  .intro.ready .intro-hint { opacity: 0; animation: none; pointer-events: none; }
   &.m-intro[data-panel="menu"] .intro-inner { opacity: 0; }
 
   /* ================================================================ the ending */
@@ -885,7 +889,9 @@
     .sled { left: auto; right: calc(var(--pad-r) + 108px); top: calc(var(--pad-t) + 7px); bottom: auto; } .sled-tag { position: relative; left: 0; bottom: 0; }
     .notes { padding-left: 0; top: calc(var(--pad-t) + 126px); }
     .speed-num { font-size: 23px; } .tool-side { padding: 7px 14px 9px; gap: 4px 9px; }
-    .hud-bottom { bottom: calc(var(--pad-b) + 62px); left: var(--pad-l); transform: none; align-items: flex-start; }
+    .hud-bottom { bottom: calc(var(--pad-b) + 76px); left: var(--pad-l); transform: none; align-items: flex-start; gap: 8px; }
+    /* the build buttons are pictures with their count on the corner, so all three end left of Jump and above Drift */
+    .build { gap: 6px; } .build-btn { width: 50px; height: 46px; padding: 0; justify-content: center; } .build-btn .badge { position: absolute; top: -6px; right: -7px; }
     .tbtn-tool { width: 84px; height: 84px; } .tbtn-drift { right: calc(var(--pad-r) + 94px); } .tbtn-jump { bottom: calc(var(--pad-b) + 82px); right: calc(var(--pad-r) + 56px); }
   }
 }
