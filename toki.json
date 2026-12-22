@@ -7,10 +7,10 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "3.0.1",
-  "update_title": "A tap no longer presses twice",
+  "version": "3.0.2",
+  "update_title": "Every button answers your tap",
   "notes": [
-    "Fixed: on phones, the tap that skipped the title's lines or turned the last page of the ending could also press the button that appeared under your finger."
+    "Fixed: on phones, the Trade button at the cabin and the buttons for setting up crews and machines could not be tapped, most of all in Toki's small window. There the build buttons are now small pictures, so they all fit beside Jump and Drift. The Join a friend and Settings buttons on the title answer every tap too."
   ],
   "score_order": "high",
   "score_format": "points",
