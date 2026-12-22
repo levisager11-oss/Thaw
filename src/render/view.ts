@@ -5,7 +5,7 @@ import { skyTime, type LakeId } from '../core/lakes';
 import { cutTargetCells } from '../core/sim';
 import type { Bus, GameState, RemotePlayer, Station } from '../core/types';
 import type { World } from '../core/world';
-import { Flyers, Particles, Snowfall } from './fx';
+import { CHIP, Flyers, Particles, POWDER, Snowfall, VAPOUR } from './fx';
 import { StarFx } from './star';
 import {
   createCabin, createForest, createMountains, createPressureRidge, createRope, createShip, createShoreTerrain, createSkater, createSled,
@@ -25,9 +25,6 @@ export const CAM_MODES: CamMode[] = ['chase', 'low', 'side', 'top', 'orbit', 'vi
 export interface FinaleLook { crackR: number; glow: number; gap: number; melt: number; spring: number; rise: number; frost: number; sails: number; shipGlow: number; fade: number }
 export const WINTER: FinaleLook = { crackR: 0, glow: 0, gap: 0, melt: 0, spring: 0, rise: 0, frost: 1, sails: 0, shipGlow: 0, fade: 0 };
 export const SPRING: FinaleLook = { crackR: 900, glow: 0, gap: 1.05, melt: 1, spring: 1, rise: 1, frost: 0, sails: 1, shipGlow: 1, fade: 0 };
-
-/** How the mountains round each lake are scaled (x and z, y): close and tall round the tarn, low and far round the bay. */
-const MOUNTAINS: Record<LakeId, [number, number]> = { home: [1, 0.5], tarn: [0.5, 0.95], bay: [1.2, 0.22] };
 
 /** Free the GPU side of a model that is thrown away. */
 function disposeTree(o: THREE.Object3D): void {
@@ -67,6 +64,9 @@ export class GameView {
   private lastTool = -1; private lastSled = -1; private cargoKey = '';
   private lastSpring = -1;
   braking = false;
+  private breathT = 1; private breathing = 0; private smokeT = 0; private smoke: THREE.Object3D | null = null;
+  private dip = 0; private dipV = 0;       // how far the camera sinks when the skater comes down (m)
+  private sway = 0; private lastPush = 0;
   private rigging: THREE.Object3D | null = null;
 
   /** `pixels`: see Stage (null: the textures come later through stage.setTextures). */
@@ -84,6 +84,7 @@ export class GameView {
     this.rope = createRope();
     scene.add(this.skater.group, this.sled.group, this.rope.mesh);
     st.reflect(this.skater.group); st.reflect(this.sled.group);
+    st.cast(this.skater.group); st.cast(this.sled.group);
 
     this.snowfall = new Snowfall(quality === 'low' ? 500 : 1400);
     this.flyers = new Flyers(iceBlockGeometry(), iceBlockMaterial, findGeometry, findMaterial());
@@ -103,13 +104,17 @@ export class GameView {
     const def = world.def, seed = world.seed;
     setEnvLake(def);
     const terrain = createShoreTerrain(seed), mountains = createMountains(seed), forest = createForest(seed);
-    const [mxz, my] = MOUNTAINS[def.id];
-    mountains.object.scale.set(mxz, my, mxz);   // lower peaks leave room for the sky, which is the show at night
     this.cabin = createCabin();
-    this.cabin.object.position.set(def.shore.x, 0, def.shore.z + 9);
+    this.cabin.object.position.set(def.shore.x, 0.5, def.shore.z + 9);   // on its level ground: the pier slopes from there down to the ice
     this.env.push(terrain, mountains, forest, this.cabin);
+    this.smoke = this.cabin.object.getObjectByName('smoke') ?? null;
     if (def.id === 'bay') this.env.push(createPressureRidge(seed));
-    for (const e of this.env) { scene.add(e.object); st.reflect(e.object); }
+    st.clearFar();
+    for (const e of this.env) {
+      scene.add(e.object); st.reflect(e.object); e.setDetail?.(st.quality);
+      if (e.caster) st.castFar(e.caster, true);
+    }
+    st.castFar(this.cabin.object); st.cast(this.cabin.object);
 
     const C = def.centre;
     this.ship = C.model === 'plane' ? createPlane() : C.model === 'whale' ? createWhale() : createShip();
@@ -117,7 +122,7 @@ export class GameView {
     this.rigging = this.ship.group.getObjectByName('ship-rigging') ?? null;
     this.ship.group.position.y = C.sunk;
     scene.add(this.ship.group);
-    st.reflect(this.ship.group); st.submerge(this.ship.group);
+    st.reflect(this.ship.group); st.submerge(this.ship.group); st.cast(this.ship.group); st.castFar(this.ship.group);
     this.envKind = def.id;
     this.lastSpring = -1;
   }
@@ -135,9 +140,14 @@ export class GameView {
   /** Before the first picture: start compiling every shader, with the sky's light as it will be. */
   prepare(): void { this.stage.prepare(skyTime(this.world.def, this.state.lake.time), this.look.spring); }
 
-  setQuality(q: Quality): void { this.stage.setQuality(q); }
+  setQuality(q: Quality): void { this.stage.setQuality(q); for (const e of this.env) e.setDetail?.(q); }
   resize(): void { this.stage.resize(); }
   addShake(a: number): void { if (this.state.settings.camShake) this.shake = Math.min(1.2, this.shake + a); }
+
+  /** A phone in the hand feels it too (with "Shake and vibration" on). */
+  private buzz(ms: number | number[]): void {
+    if (this.state.settings.camShake && this.state.mode === 'play') try { navigator.vibrate?.(ms); } catch { /* not on this device */ }
+  }
 
   // ---------- what happens on the lake ----------
   private hook(): void {
@@ -151,7 +161,7 @@ export class GameView {
           p.burst(mine ? 6 : 2, x, 0.1, z, 0, 1.0, 0, 2.2, 1.2, 0.07, 1.4, 0.7, 0.95, 1.0, 0.6, 5);
           if (mine) this.flyers.block(x, z, e.zone, k * 0.07);
         });
-        if (mine) this.addShake(0.12 + 0.03 * e.cells.length);
+        if (mine) { this.addShake(0.12 + 0.03 * e.cells.length); this.buzz(18); }
         this.finds.dirty = true;
       }),
       b.on('findFreed', (e) => {
@@ -160,6 +170,7 @@ export class GameView {
         if (!o) return;
         const def = FIND_BY_ID[e.type];
         const rare = (def?.depth ?? 1) >= 4;
+        if (!this.state.remotes.has(e.by) && e.by !== 'crew' && e.by !== 'machine') this.buzz(rare ? [25, 40, 25, 40, 70] : [20, 30, 20]);
         p.burst(rare ? 40 : 18, o.x, 0.4, o.z, 0, 1.6, 0, 3.4, 1.8, 0.09, 1.6, 1.0, 0.85, 0.5, 1.2, 3);
         if (!this.state.remotes.has(e.by) && e.type !== 'logpage') this.flyers.find(e.type, o.x, o.z, def?.size ?? 1, 0.15);
       }),
@@ -168,12 +179,13 @@ export class GameView {
       b.on('splash', () => {
         const s = this.state.body;
         p.burst(46, s.x, 0.1, s.z, 0, 1.8, 0, 4.2, 1.5, 0.12, 0.9, 0.75, 0.9, 1.0, 0.1, 12);
-        this.addShake(0.5);
+        this.addShake(0.5); this.buzz([60, 40, 90]);
       }),
       b.on('land', (e) => {
         const s = this.state.body;
         p.burst(e.clean ? 12 : 26, s.x, 0.05, s.z, 0, 0.6, 0, 3.0, 2.2, 0.13, 0.6, 0.95, 0.97, 1.0);
         this.addShake(e.clean ? 0.1 : 0.4);
+        this.dipV -= e.clean ? 1.9 : 3.2; this.buzz(e.clean ? 12 : 45);
       }),
       b.on('trick', (e) => { const s = this.state.body; p.burst(Math.min(30, 6 + e.combo * 4), s.x, 1.0, s.z, 0, 1, 0, 2.6, 2.2, 0.06, 0.9, 0.5, 0.9, 1.0, 1.6, 2); }),
       b.on('sell', () => { const S = w().def.shore; p.burst(40, S.x, 2.5, S.z - 3, 0, 1.4, -0.4, 3.5, 1.6, 0.09, 1.5, 1.0, 0.8, 0.35, 1.4, 4); }),
@@ -239,6 +251,7 @@ export class GameView {
 
     // the world's own weather: gusts off the peaks, thin ice that creaks
     this.lakeEffects(dt, alive);
+    if (alive) this.chimney(dt, spring);
 
     // the skater, the sled and the rope
     const playing = st.mode === 'play' || st.mode === 'intro' || st.mode === 'finale';
@@ -265,7 +278,7 @@ export class GameView {
       this.rope.update(this.v1, this.v2, Math.max(0, 3.6 - dist) * 0.35);
       stage.addShadow(b.x, b.z, 0.5, 1.75);
       stage.addShadow(st.sled.x, st.sled.z, 0.95, 0.7 + Math.min(1.2, st.player.cargo.length * 0.05));
-      if (alive) this.bladeMarks(dt);
+      if (alive) { this.bladeMarks(dt); this.breathe(dt, spring); }
     } else this.blade.has = false;
     this.syncFriends(dt, alive);
     this.syncStations(dt, day.night);
@@ -319,20 +332,49 @@ export class GameView {
 
     this.updateCamera(dt);
     const cam = stage.camera;
+    for (const e of this.env) e.look?.(cam.position, day.keyDir, stage.time);
     this.finds.update(dt, cam.position.x, cam.position.z, stage.quality === 'low' ? 110 : 190);
     stage.update(alive ? dt : 0, b.x, b.z);
 
     // effects
     const pixelScale = stage.renderer.domElement.height / (2 * Math.tan((cam.fov * Math.PI) / 360));
     this.col.copy(day.keyColor).multiplyScalar(0.5).add(day.ambientSky).multiplyScalar(1.1);
-    this.particles.setLight(this.col, pixelScale);
+    this.particles.setLight(this.col, pixelScale, day.keyDir, cam);
     if (alive) this.particles.update(dt);
+    // powder blows over the ice: a little most of the time, a lot in a gust
+    const gust = st.gust, wind = gust ? gust.dir : 2.1 + Math.sin(this.t * 0.013) * 0.7;
+    const drift = stage.ice.uDrift.value as THREE.Vector3, amount = (gust ? (gust.phase === 'blow' ? 1 : 0.7) : 0.3 + 0.28 * Math.sin(this.t * 0.043 + 0.8)) * (1 - spring) * (1 - lk.melt);
+    drift.set(Math.sin(wind), -Math.cos(wind), drift.z + (Math.max(0, amount) - drift.z) * Math.min(1, dt * 1.2));
     const weather = Math.max(0, Math.sin(this.t * 0.011 + 1.3) * 0.7 + Math.sin(this.t * 0.027) * 0.4) * (1 - spring);
     this.snowfall.update(this.t, cam.position, Math.min(1, weather + 0.12 * (1 - spring)), this.col, pixelScale);
     this.sled.group.getWorldPosition(this.v1);
     this.flyers.update(dt, this.v1.x, 0.9, this.v1.z);
 
     stage.render();
+  }
+
+  /** Breath in the cold air: a small cloud that drifts off as the skater leaves it behind. */
+  private breathe(dt: number, spring: number): void {
+    if (spring > 0.45) return;
+    const b = this.state.body, hard = Math.min(1, b.speed / 14);
+    if ((this.breathT -= dt) <= 0) { this.breathT = 3.3 - hard * 1.5; this.breathing = 0.55; }
+    if (this.breathing <= 0) return;
+    this.breathing -= dt;
+    if (Math.random() > dt * 34) return;
+    this.skater.mouth.getWorldPosition(this.v1);
+    const fx = Math.sin(b.heading), fz = -Math.cos(b.heading), out = 0.55 + Math.random() * 0.35;
+    this.particles.spawn(this.v1.x, this.v1.y, this.v1.z, b.vx * 0.72 + fx * out, 0.06 + Math.random() * 0.1, b.vz * 0.72 + fz * out,
+      0.13 + Math.random() * 0.07, 1.1 + Math.random() * 0.7, 0.86, 0.91, 0.97, 0, -0.12, 1.7, VAPOUR);
+  }
+
+  /** Smoke from the cabin's chimney. */
+  private chimney(dt: number, spring: number): void {
+    if (!this.smoke || this.look.gap > 0.3 || (this.smokeT -= dt) > 0) return;
+    this.smokeT = 0.3 + Math.random() * 0.14;
+    this.smoke.getWorldPosition(this.v1);
+    if (this.v1.distanceTo(this.stage.camera.position) > 420) return;
+    const g = 0.62 + Math.random() * 0.16, k = 1 - spring * 0.5;
+    this.particles.spawn(this.v1.x + (Math.random() - 0.5) * 0.25, this.v1.y, this.v1.z + (Math.random() - 0.5) * 0.25, 0.35 + Math.random() * 0.3, 1.25 + Math.random() * 0.3, 0.2, (0.75 + Math.random() * 0.4) * k, 8 + Math.random() * 3, g, g * 1.02, g * 1.07, 0, -0.06, 0.16, VAPOUR);
   }
 
   /** Gusts blow streaks of snow past the skater; thin ice creaks and spits chips. */
@@ -370,18 +412,31 @@ export class GameView {
       const glow = b.speed > 5 ? Math.min(1, 0.1 + b.flow * 0.16 + (b.drifting ? 0.5 : 0) + slip * 0.04) : 0;
       tr.mark(bl.lx, bl.lz, lx, lz, w, scratch, glow);
       tr.mark(bl.rx, bl.rz, rxx, rzz, w, scratch, glow);
-      // spray off the edges
+      // spray off the edges: powder that hangs in the air, and splinters shaved off the ice
       const rate = (slip - 2.2) * 5 + (this.braking && b.speed > 3 ? 14 : 0);
       if (rate > 0) {
-        const n = Math.min(8, Math.floor(rate * dt * 6 + Math.random()));
+        const n = Math.min(12, Math.floor(rate * dt * 9 + Math.random()));
         const side = Math.sign(b.slip) || 1;
-        const snowy = this.world.snowAt(b.x, b.z) > 90 ? 1 : 0.55;
+        const snowy = this.world.snowAt(b.x, b.z) > 90 ? 1 : 0.55, hard = Math.min(1, slip / 9 + (this.braking ? 0.4 : 0));
         for (let k = 0; k < n; k++) {
-          const sp = 2 + Math.random() * 3.5;
-          this.particles.spawn(b.x + (Math.random() - 0.5) * 0.5, 0.05, b.z + (Math.random() - 0.5) * 0.5,
-            (rx * side * 0.9 + fx * 0.5) * sp + b.vx * 0.3, 1 + Math.random() * 2.5 * snowy, (rz * side * 0.9 + fz * 0.5) * sp + b.vz * 0.3,
-            0.1 + Math.random() * 0.14 * snowy, 0.5 + Math.random() * 0.5, 0.95, 0.97, 1.0, 0, 7, 2.2);
+          const sp = 2 + Math.random() * 3.5, chip = Math.random() > 0.35 + snowy * 0.35;
+          this.particles.spawn(b.x + (Math.random() - 0.5) * 0.6, 0.05, b.z + (Math.random() - 0.5) * 0.6,
+            (rx * side * 0.9 + fx * 0.5) * sp + b.vx * 0.3, (0.7 + Math.random() * 2.2 * (0.6 + 0.7 * hard)) * (chip ? 1.4 : 1), (rz * side * 0.9 + fz * 0.5) * sp + b.vz * 0.3,
+            chip ? 0.035 + Math.random() * 0.045 : (0.2 + Math.random() * 0.26) * (0.6 + 0.4 * snowy), 0.55 + Math.random() * 0.6, 0.95, 0.97, 1.0, chip ? 0.12 : 0, chip ? 9 : 4.5, chip ? 1.2 : 2.6, chip ? CHIP : POWDER);
         }
+      }
+      // every push shaves a little off the ice too, and the sled's runners trail a haze of powder
+      const push = Math.floor(b.stride / Math.PI);
+      if (push !== this.lastPush) {
+        this.lastPush = push;
+        if (b.speed > 3 && b.speed < 24) for (let k = 0; k < 5; k++) {
+          const s = push % 2 ? 1 : -1;
+          this.particles.spawn(b.x + rx * s * 0.35, 0.04, b.z + rz * s * 0.35, rx * s * (0.8 + Math.random()) + b.vx * 0.45, 0.5 + Math.random() * 0.8, rz * s * (0.8 + Math.random()) + b.vz * 0.45, k < 2 ? 0.17 : 0.035, 0.45 + Math.random() * 0.3, 0.95, 0.97, 1.0, 0, 4, 2.4, k < 2 ? POWDER : CHIP);
+        }
+      }
+      if (b.speed > 7 && Math.random() < dt * (b.speed - 5) * 2.2) {
+        const sl = this.state.sled, s = Math.random() < 0.5 ? -1 : 1;
+        this.particles.spawn(sl.x + rx * s * 0.4, 0.06, sl.z + rz * s * 0.4, b.vx * 0.35 + rx * s * 0.6, 0.35 + Math.random() * 0.5, b.vz * 0.35 + rz * s * 0.6, 0.2 + Math.random() * 0.16, 0.8, 0.95, 0.97, 1.0, 0, 1.2, 2, POWDER);
       }
       // snow thrown up by the broom when ploughing through deep snow at speed
       if (b.speed > 6 && this.world.snowAt(b.x + fx * 2, b.z + fz * 2) > 150 && Math.random() < dt * 30) {
@@ -404,7 +459,7 @@ export class GameView {
       let f = this.friends.get(id);
       if (!f) {
         f = { model: createSkater(r.color), lx: 0, lz: 0, rx: 0, rz: 0, has: false };
-        this.friends.set(id, f); this.stage.scene.add(f.model.group); this.stage.reflect(f.model.group);
+        this.friends.set(id, f); this.stage.scene.add(f.model.group); this.stage.reflect(f.model.group); this.stage.cast(f.model.group);
       }
       this.poseFriend(f, r, dt, alive);
     }
@@ -433,7 +488,7 @@ export class GameView {
         const model = createStationModel(s.kind);
         model.group.position.set(s.x, 0, s.z);
         model.group.rotation.y = ((s.id % 628) / 100);
-        this.stage.scene.add(model.group); this.stage.reflect(model.group);
+        this.stage.scene.add(model.group); this.stage.reflect(model.group); this.stage.cast(model.group);
         this.stations.set(s.id, { model, s });
       }
     }
@@ -500,13 +555,22 @@ export class GameView {
     this.camPos.lerp(pos, k); this.camTarget.lerp(target, Math.min(1, k * 1.4));
     if (this.camPos.y < 0.35) this.camPos.y = 0.35;
     cam.position.copy(this.camPos);
+    // coming down after a jump the camera sinks with the knees and comes back up; standing about it breathes a little
+    if (this.state.settings.camShake && !this.shot) {
+      this.dipV += (-this.dip * 95 - this.dipV * 13) * dt; this.dip += this.dipV * dt;
+      this.sway += (Math.max(0, 1 - b.speed / 5) - this.sway) * Math.min(1, dt * 1.5);
+      cam.position.y += this.dip + Math.sin(this.t * 0.9) * 0.022 * this.sway;
+      cam.position.x += Math.sin(this.t * 0.53) * 0.03 * this.sway;
+      if (cam.position.y < 0.35) cam.position.y = 0.35;
+    } else this.dip = this.dipV = 0;
     if (this.shake > 0.001) {
       const s = this.shake * this.shake * 0.35;
       cam.position.x += (Math.sin(this.t * 83) + Math.sin(this.t * 47)) * s * 0.5;
       cam.position.y += Math.sin(this.t * 71) * s * 0.6;
       this.shake *= Math.exp(-dt * 5);
     }
-    cam.up.set(this.shot ? 0 : -Math.cos(this.camYaw) * b.lean * 0.035, 1, this.shot ? 0 : -Math.sin(this.camYaw) * b.lean * 0.035);
+    const roll = this.state.settings.camShake ? 0.062 : 0.03;
+    cam.up.set(this.shot ? 0 : -Math.cos(this.camYaw) * b.lean * roll, 1, this.shot ? 0 : -Math.sin(this.camYaw) * b.lean * roll);
     cam.lookAt(this.camTarget);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 3); cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();

@@ -3,6 +3,7 @@
 // (bow towards -z; y = 0 is where it floats), so the view and the ending treat all three alike.
 // Every mesh carries `color` and `normal`, so the under-ice pass can draw it with its own material.
 import * as THREE from 'three';
+import { frostOver } from '../surface';
 import { Geo, stdMat, type V3 } from './geo';
 import type { ShipModel } from './ship';
 
@@ -11,23 +12,7 @@ const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.
 /** A vertex-coloured material that frost pales, most on surfaces that face up (as on the ship). */
 function frostMaterial(uFrost: { value: number }, key: string, o: THREE.MeshStandardMaterialParameters = {}): THREE.MeshStandardMaterial {
   const m = stdMat({ roughness: 0.6, ...o });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uFrost = uFrost;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFrostN;\nvarying vec3 vFrostP;')
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvFrostN = normalize(mat3(modelMatrix) * objectNormal);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFrostP = position;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uFrost;\nvarying vec3 vFrostN;\nvarying vec3 vFrostP;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        {
-          float up = clamp(vFrostN.y * 0.5 + 0.55, 0.0, 1.0);
-          float grain = sin(vFrostP.x * 3.1 + vFrostP.y * 5.3) * sin(vFrostP.z * 2.7 - vFrostP.y * 4.1) * 0.5 + 0.5;
-          float f = uFrost * clamp(mix(0.45, 1.0, up) + (grain - 0.5) * 0.35, 0.0, 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.92, 0.97), f);
-        }`);
-  };
-  m.customProgramCacheKey = () => key;
+  frostOver(m, key, uFrost);
   return m;
 }
 
@@ -70,9 +55,9 @@ function buildPlane(g: Geo): void {
 }
 
 function buildPlaneLights(g: Geo): void {
-  g.sphere(0.14, [-7.5, 3.35, -1.4], 0xff3b30, { seg: 6 });
-  g.sphere(0.14, [7.5, 3.35, -1.4], 0x34c759, { seg: 6 });
-  g.sphere(0.12, [0, 3.6, 6.7], 0xffffff, { seg: 6 });
+  g.sphere(0.09, [-7.5, 3.35, -1.4], 0xff3b30, { seg: 6 });
+  g.sphere(0.09, [7.5, 3.35, -1.4], 0x34c759, { seg: 6 });
+  g.sphere(0.08, [0, 3.6, 6.62], 0xffffff, { seg: 6 });
 }
 
 export function createPlane(): ShipModel {
@@ -90,7 +75,7 @@ export function createPlane(): ShipModel {
   prop.position.set(0, 2.35, -3.95);
   group.add(prop);
   const lg = new Geo(); buildPlaneLights(lg);
-  const lightMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.4, vertexColors: true });
+  const lightMat = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.4, vertexColors: true });
   const lights = new THREE.Mesh(lg.build(), lightMat);
   group.add(lights);
   let spin = 0;

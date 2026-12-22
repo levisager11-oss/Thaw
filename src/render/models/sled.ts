@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { CargoItem } from '../../core/types';
 import { FIND_BY_ID } from '../../core/config';
+import { SURF } from '../surface';
 import { Geo, stdMat, type V3 } from './geo';
 import { findGeometry, findMaterial, iceBlockGeometry, iceBlockMaterial } from './finds';
 
@@ -107,7 +108,7 @@ export function createSled(): SledModel {
   group.add(body);
   const hitch = new THREE.Object3D();
   group.add(hitch);
-  const frameMat = stdMat({ roughness: 0.75 });
+  const frameMat = stdMat({ roughness: 0.75 }, 0.5);
   const frame = new THREE.Mesh(new THREE.BufferGeometry(), frameMat);
   body.add(frame);
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 5), new THREE.MeshStandardMaterial({ color: 0x1a0d04, emissive: 0xffb04a, emissiveIntensity: 3 }));
@@ -220,7 +221,7 @@ export function createSled(): SledModel {
 
 /** A thin sagging rope between two world points. */
 export function createRope(): RopeModel {
-  const SEG = 10, SIDES = 4, R = 0.016;
+  const SEG = 20, SIDES = 7, R = 0.017;
   const pos = new Float32Array((SEG + 1) * SIDES * 3);
   const col = new Float32Array((SEG + 1) * SIDES * 3);
   const idx: number[] = [];
@@ -237,6 +238,10 @@ export function createRope(): RopeModel {
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length), 3));
+  // the twist of the rope is painted along it
+  const su = new Float32Array((SEG + 1) * SIDES * 4);
+  for (let i = 0; i <= SEG; i++) for (let k = 0; k < SIDES; k++) { const a = (k / SIDES) * Math.PI * 2; su.set([i * 0.36, Math.cos(a) * R, Math.sin(a) * R, SURF.rope + 0.5], (i * SIDES + k) * 4); }
+  geo.setAttribute('aSurf', new THREE.BufferAttribute(su, 4));
   geo.setIndex(idx);
   const mesh = new THREE.Mesh(geo, stdMat({ roughness: 0.95 }));
   mesh.frustumCulled = false;

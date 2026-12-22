@@ -5,6 +5,7 @@ import { SHIP } from '../../core/config';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Geo, rng, stdMat, type V3 } from './geo';
 import { figureheadParts } from './finds';
+import { frostOver, hook } from '../surface';
 
 export interface ShipModel {
   group: THREE.Group;
@@ -105,7 +106,12 @@ function buildHull(g: Geo): void {
   const tr: THREE.Vector3[] = [];
   for (let i = 0; i <= 10; i++) { const y = keelY(1) + ((gunY(1) - keelY(1)) * i) / 10; tr.push(new THREE.Vector3(hullX(1, y), y, L / 2)); }
   for (let i = 10; i >= 0; i--) { const y = keelY(1) + ((gunY(1) - keelY(1)) * i) / 10; tr.push(new THREE.Vector3(-hullX(1, y), y, L / 2)); }
-  g.cap(tr, HULL, { flip: true });
+  g.cap(tr, HULL, { flip: false });
+  // window frames in gilded wood across the stern, two rows
+  for (let i = -3; i <= 3; i++) {
+    for (const s of [-1, 1]) g.box([0.09, 1.66, 0.16], [i + s * 0.44, 4.7, L / 2 + 0.08], GOLD);
+    if (Math.abs(i) < 3) for (const s of [-1, 1]) g.box([0.09, 1.46, 0.16], [i + s * 0.42, 7.0, L / 2 + 0.08], GOLD);
+  }
   g.box([7.2, 0.25, 0.25], [0, 3.6, L / 2 + 0.08], GOLD);
   g.box([7.6, 0.25, 0.25], [0, 5.75, L / 2 + 0.08], GOLD);
   g.box([6.4, 0.2, 0.2], [0, 8.2, L / 2 + 0.06], GOLD);
@@ -251,7 +257,7 @@ function withPivot(geo: THREE.BufferGeometry, pivot: (p: THREE.Vector3, out: THR
 
 function furlMaterial(unfurl: boolean, uSails: { value: number }, uTime: { value: number }, uFrost: { value: number }): THREE.MeshStandardMaterial {
   const mat = stdMat({ roughness: 0.92, side: THREE.DoubleSide });
-  mat.onBeforeCompile = (sh) => {
+  hook(mat, unfurl ? 'ship-sail' : 'ship-furl', (sh) => {
     sh.uniforms.uSails = uSails; sh.uniforms.uTime = uTime; sh.uniforms.uFrost = uFrost;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 pivot;\nuniform float uSails;\nuniform float uTime;')
@@ -261,8 +267,7 @@ function furlMaterial(unfurl: boolean, uSails: { value: number }, uTime: { value
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uFrost;')
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.95, 0.98), uFrost * 0.6);');
-  };
-  mat.customProgramCacheKey = () => (unfurl ? 'ship-sail' : 'ship-furl');
+  });
   return mat;
 }
 
@@ -421,23 +426,7 @@ export function createShip(): ShipModel {
 
   // wood: hull, deck, spars. Frost pales it, most on surfaces that face up.
   const wood = stdMat({ roughness: 0.82 });
-  wood.onBeforeCompile = (sh) => {
-    sh.uniforms.uFrost = uFrost;
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFrostN;\nvarying vec3 vFrostP;')
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvFrostN = normalize(mat3(modelMatrix) * objectNormal);')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFrostP = position;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uFrost;\nvarying vec3 vFrostN;\nvarying vec3 vFrostP;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        {
-          float up = clamp(vFrostN.y * 0.5 + 0.55, 0.0, 1.0);
-          float grain = sin(vFrostP.x * 3.1 + vFrostP.y * 5.3) * sin(vFrostP.z * 2.7 - vFrostP.y * 4.1) * 0.5 + 0.5;
-          float f = uFrost * clamp(mix(0.5, 1.0, up) + (grain - 0.5) * 0.35, 0.0, 1.0);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.92, 0.97), f);
-        }`);
-  };
-  wood.customProgramCacheKey = () => 'ship-wood';
+  frostOver(wood, 'ship-wood', uFrost);
 
   const g = new Geo();
   buildHull(g); buildDeck(g); buildSpars(g);

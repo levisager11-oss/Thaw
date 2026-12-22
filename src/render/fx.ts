@@ -1,15 +1,18 @@
 // Small moving things: snow spray from the blades, ice chips, splashes, sparkles, falling snow,
 // and the blocks and finds that fly from the hole onto the sled.
 import * as THREE from 'three';
+import { world } from './surface';
 
-const MAX = 900;
+const MAX = 1300;
+/** What a particle is: a puff of powder snow, a splinter of ice, or breath and smoke that spreads as it rises. */
+export const POWDER = 0, CHIP = 1, VAPOUR = 2;
 
 export class Particles {
   readonly points: THREE.Points;
   private pos = new Float32Array(MAX * 3);
   private vel = new Float32Array(MAX * 3);
   private col = new Float32Array(MAX * 4);     // rgb + glow
-  private misc = new Float32Array(MAX * 3);    // size, life left (0..1), drag
+  private misc = new Float32Array(MAX * 4);    // size, life left (0..1), drag, kind + a random number
   private life = new Float32Array(MAX);        // seconds of life in total
   private grav = new Float32Array(MAX);
   private next = 0;
@@ -21,30 +24,59 @@ export class Particles {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    geo.setAttribute('aMisc', new THREE.BufferAttribute(this.misc, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aMisc', new THREE.BufferAttribute(this.misc, 4).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uLight: { value: new THREE.Color(1, 1, 1) }, uScale: { value: 600 } },
+      uniforms: { uLight: { value: new THREE.Color(1, 1, 1) }, uScale: { value: 600 }, uNoise: world.uNoise, uSun: { value: new THREE.Vector3(0, 1, 0) } },
       transparent: true, depthWrite: false,
       vertexShader: /* glsl */ `
-        attribute vec4 aCol; attribute vec3 aMisc;
-        varying vec4 vCol; varying float vLife;
+        attribute vec4 aCol; attribute vec4 aMisc;
+        varying vec4 vCol; varying vec4 vInfo; varying vec2 vGround;
         uniform float uScale;
         void main() {
-          vCol = aCol; vLife = aMisc.y;
+          vCol = aCol;
+          float kind = floor(aMisc.w), life = aMisc.y, gone = 1.0 - life;
+          // powder opens out as it flies, breath and smoke spread much further
+          float size = aMisc.x * (kind > 1.5 ? 0.45 + 3.2 * sqrt(gone) : kind > 0.5 ? 1.0 : 0.8 + 1.5 * gone);
+          vInfo = vec4(life, kind, fract(aMisc.w), gone);
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * mv;
-          gl_PointSize = aMisc.y > 0.0 ? aMisc.x * uScale / max(-mv.z, 0.5) : 0.0;
+          gl_PointSize = life > 0.0 ? min(size * uScale / max(-mv.z, 0.5), 420.0) : 0.0;
+          // right in front of the eye it would only be a blur over everything
+          vCol.a = aCol.a; vGround = vec2(position.y, size);
+          vInfo.x *= smoothstep(0.35, 1.6, -mv.z);
         }`,
       fragmentShader: /* glsl */ `
-        varying vec4 vCol; varying float vLife;
-        uniform vec3 uLight;
+        varying vec4 vCol; varying vec4 vInfo; varying vec2 vGround;
+        uniform vec3 uLight, uSun; uniform sampler2D uNoise;
         void main() {
           vec2 q = gl_PointCoord - 0.5;
           float d = dot(q, q) * 4.0;
           if (d > 1.0) discard;
-          float a = (1.0 - d) * smoothstep(0.0, 0.25, vLife);
-          vec3 c = vCol.rgb * mix(uLight, vec3(1.0), min(vCol.a, 1.0)) * (1.0 + vCol.a * 2.5);
-          gl_FragColor = vec4(c, a * 0.85);
+          float a, lit = 1.0;
+          if (vInfo.y > 0.5 && vInfo.y < 1.5) {
+            // a splinter: a tumbling sliver with one bright side
+            float an = vInfo.z * 40.0 + vInfo.w * 14.0; mat2 r = mat2(cos(an), sin(an), -sin(an), cos(an));
+            vec2 p = r * q;
+            a = step(abs(p.x) * 1.9 + abs(p.y + p.x * 0.35), 0.44);
+            lit = 0.75 + 0.9 * step(0.0, p.x + p.y * 0.3);
+            a *= smoothstep(0.0, 0.15, vInfo.x);
+          } else {
+            // cloudy and ragged; powder is a spray of single grains round a soft heart, brighter towards the sun
+            vec2 u = q * (vInfo.y > 1.5 ? 0.5 : 0.62) + vec2(vInfo.z * 7.3, vInfo.z * 3.1) + vInfo.w * 0.05;
+            vec4 n = texture2D(uNoise, u);
+            float r = sqrt(d) + (n.r - 0.5) * 0.9 + (n.b - 0.5) * 0.4, soft = 1.0 - smoothstep(0.05, 0.95, r);
+            soft *= 1.0 - smoothstep(0.7, 1.0, sqrt(d));
+            if (vInfo.y > 1.5) a = soft * smoothstep(0.0, 0.85, vInfo.x) * 0.5;
+            else {
+              float grain = texture2D(uNoise, u * 4.1 + 0.3).g;
+              a = (soft * soft * 0.55 + smoothstep(0.56, 0.66, grain) * soft * 0.8) * smoothstep(0.0, 0.55, vInfo.x);
+            }
+            lit = 0.86 + 0.5 * dot(q * vec2(1.0, -1.0), uSun.xy) * 2.0 * 0.4 + 0.25 * (n.b - 0.5);
+          }
+          // it does not end in a hard line where it touches the ice
+          a *= smoothstep(-0.02, 0.1, vGround.x - q.y * vGround.y + vGround.y * 0.12);
+          vec3 c = vCol.rgb * lit * mix(uLight, vec3(1.0), min(vCol.a, 1.0)) * (1.0 + vCol.a * 2.5);
+          gl_FragColor = vec4(c, a);
         }`,
     });
     this.points = new THREE.Points(geo, this.mat);
@@ -53,17 +85,19 @@ export class Particles {
     this.points.visible = false;
   }
 
-  setLight(c: THREE.Color, pixelScale: number): void {
+  /** The light on them, how large a metre is on the screen, and (with a camera) where the sun stands from there. */
+  setLight(c: THREE.Color, pixelScale: number, sun?: THREE.Vector3, cam?: THREE.Camera): void {
     (this.mat.uniforms.uLight.value as THREE.Color).copy(c);
     this.mat.uniforms.uScale.value = pixelScale;
+    if (sun && cam) (this.mat.uniforms.uSun.value as THREE.Vector3).copy(sun).transformDirection(cam.matrixWorldInverse);
   }
 
-  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, r: number, g: number, b: number, glow = 0, gravity = 9, drag = 1.5): void {
+  spawn(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, life: number, r: number, g: number, b: number, glow = 0, gravity = 9, drag = 1.5, kind = size < 0.1 && gravity > 4 ? CHIP : POWDER): void {
     const i = this.next; this.next = (this.next + 1) % MAX;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.col[i * 4] = r; this.col[i * 4 + 1] = g; this.col[i * 4 + 2] = b; this.col[i * 4 + 3] = glow;
-    this.misc[i * 3] = size; this.misc[i * 3 + 1] = 1; this.misc[i * 3 + 2] = drag;
+    this.misc[i * 4] = size; this.misc[i * 4 + 1] = 1; this.misc[i * 4 + 2] = drag; this.misc[i * 4 + 3] = kind + Math.random() * 0.98;
     this.life[i] = life; this.grav[i] = gravity;
     this.awake = true; this.points.visible = true;
   }
@@ -84,12 +118,12 @@ export class Particles {
     if (!this.awake) return;
     let alive = 0;
     for (let i = 0; i < MAX; i++) {
-      let l = this.misc[i * 3 + 1];
+      let l = this.misc[i * 4 + 1];
       if (l <= 0) continue;
       alive++;
       l -= dt / this.life[i];
-      this.misc[i * 3 + 1] = l;
-      const drag = Math.exp(-this.misc[i * 3 + 2] * dt);
+      this.misc[i * 4 + 1] = l;
+      const drag = Math.exp(-this.misc[i * 4 + 2] * dt);
       this.vel[i * 3] *= drag; this.vel[i * 3 + 2] *= drag;
       this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * drag - this.grav[i] * dt;
       this.pos[i * 3] += this.vel[i * 3] * dt;
@@ -118,7 +152,7 @@ export class Snowfall {
       transparent: true, depthWrite: false,
       vertexShader: /* glsl */ `
         uniform float uTime, uAmount, uScale; uniform vec3 uCam; uniform vec2 uWind;
-        varying float vA;
+        varying float vA, vTurn;
         const vec3 BOX = vec3(70.0, 34.0, 70.0);
         void main() {
           vec3 p = position * BOX;
@@ -130,14 +164,21 @@ export class Snowfall {
           gl_Position = projectionMatrix * mv;
           float shown = step(position.z, uAmount);
           vA = shown * smoothstep(0.5, 3.0, -mv.z) * smoothstep(BOX.x * 0.5, BOX.x * 0.3, length(p.xz));
-          gl_PointSize = shown * (0.035 + position.x * 0.04) * uScale / max(-mv.z, 0.5);
+          // most are small; a few large, soft ones drift by close to the eye
+          float big = step(0.93, fract(position.x * 91.7));
+          vA *= mix(1.0, 0.5 * smoothstep(9.0, 3.0, -mv.z), big);
+          gl_PointSize = shown * (0.026 + position.x * 0.034) * (1.0 + big * 2.2) * uScale / max(-mv.z, 0.5);
+          vTurn = position.y * 20.0 + uTime * (position.x - 0.5) * 2.0;
         }`,
       fragmentShader: /* glsl */ `
-        varying float vA; uniform vec3 uLight;
+        varying float vA, vTurn; uniform vec3 uLight;
         void main() {
-          vec2 q = gl_PointCoord - 0.5; float d = dot(q, q) * 4.0;
-          if (d > 1.0) discard;
-          gl_FragColor = vec4(uLight, (1.0 - d) * vA * 0.8);
+          // clumps of crystals: never quite round
+          vec2 q = gl_PointCoord - 0.5; float d = length(q) * 2.0, an = atan(q.y, q.x) + vTurn;
+          float r = 0.8 + 0.2 * sin(an * 3.0) * sin(an * 5.0 + 1.0);
+          float a = 1.0 - smoothstep(r * 0.35, r, d);
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(uLight, a * vA * 0.85);
         }`,
     });
     this.points = new THREE.Points(geo, this.mat);

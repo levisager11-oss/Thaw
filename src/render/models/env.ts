@@ -4,15 +4,23 @@
 // between steep slopes, Whalebone Bay on a low coast with the frozen sea to the north.
 import * as THREE from 'three';
 import { LAKES, type LakeDef, type LakeId } from '../../core/lakes';
-import { fbm2, hash2 } from '../../core/rng';
+import { fbm2, noise2 } from '../../core/rng';
+import { hook } from '../surface';
 import { Geo, blendMaterial, rng, stdMat, type V3 } from './geo';
 import { iceBlockMaterial } from './finds';
+import { createLandMaterial, polarGrid } from './land';
+import { createTrees, type TreeSpot } from './trees';
 
 export interface EnvPart {
   object: THREE.Object3D;
   setSpring(t: number): void;
   setNight?(n: number): void;
   update?(dt: number, t: number): void;
+  /** Every frame, with where the camera is and where the light comes from. */
+  look?(eye: THREE.Vector3, sun: THREE.Vector3, time: number): void;
+  setDetail?(q: 'low' | 'medium' | 'high'): void;
+  /** Draws nothing but its shadow over the land. */
+  caster?: THREE.Object3D;
 }
 
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -43,7 +51,7 @@ export function terrainHeight(x: number, z: number, seed: number): number {
       // steep slopes straight up from the shore, scree and crags
       h += rise * 0.15 + Math.pow(rise / 450, 1.35) * 170;
       h += (fbm2(x * 0.006 + 3, z * 0.006 - 8, seed + 21, 4) - 0.42) * Math.min(150, rise * 0.4);
-      h += (fbm2(x * 0.04, z * 0.04, seed + 5, 3) - 0.5) * 4 * sstep(2, 30, d);
+      h += (fbm2(x * 0.021, z * 0.021, seed + 5, d < 120 ? 3 : 2) - 0.5) * 5 * sstep(2, 30, d);
     } else if (KIND === 'bay') {
       // a low, bare coast to the south; to the north the sea, frozen flat to the horizon
       let land = rise * 0.02 + Math.pow(rise / 900, 1.6) * 45;
@@ -52,7 +60,9 @@ export function terrainHeight(x: number, z: number, seed: number): number {
       const k = landOf(x, z);
       h = h * k + 0.04 * (1 - k) + land * k;
     } else {
-      h += rise * 0.03 + Math.pow(rise / 800, 1.7) * 95;
+      // hills and valleys that open towards the mountains
+      const open = 0.3 + 1.35 * sstep(0.34, 0.66, fbm2(x * 0.0013 + 7, z * 0.0013 - 3, seed + 77, 3));
+      h += (rise * 0.03 + Math.pow(rise / 800, 1.7) * 95) * open;
       h += (fbm2(x * 0.0035 + 3, z * 0.0035 - 8, seed + 21, 4) - 0.42) * Math.min(95, rise * 0.14);
       h += (fbm2(x * 0.028, z * 0.028, seed + 5, 3) - 0.5) * 2.4 * sstep(2, 40, d);
     }
@@ -63,162 +73,86 @@ export function terrainHeight(x: number, z: number, seed: number): number {
   return h;
 }
 
-export function createShoreTerrain(seed: number): EnvPart {
-  const A = 192;
-  const radii = [-3, -1, 1, 3, 6, 10, 16, 24, 35, 50, 70, 95, 125, 160, 205, 260, 330, 420, 530, 660, 800, 980].map((d) => LAKE_R + d);
-  if (KIND === 'bay') radii.push(LAKE_R + 1300, LAKE_R + 1800, LAKE_R + 2600);
-  const n = radii.length * A;
-  const pos = new Float32Array(n * 3), ca = new Float32Array(n * 3), cb = new Float32Array(n * 3);
-  const snow = C(0xf3f7fb), snowShade = C(0xc4d8e8), farWood = C(0x6f8580), bank = C(0x9a917c);
-  const g1 = C(0x6fa544), g2 = C(0x8dbb52), g3 = C(0x4d8038), wood = C(0x2f5a34);
-  const scree = C(0x8a8f96), screeD = C(0x5f656e), tundra = C(0x8b8a5a), tundraD = C(0x6d6f48);
-  const pack = C(0xe4eef5), packD = C(0xb9cbd8), sea = C(0x1d3a4c), seaD = C(0x12293a);
-  const flowers = [C(0xf2c84b), C(0xf29a1f), C(0xffffff), C(0xe58fb8), C(0xb58be0)];
-  const c = new THREE.Color(), c2 = new THREE.Color(), cbase = new THREE.Color();
-  for (let i = 0; i < radii.length; i++) for (let j = 0; j < A; j++) {
-    const a = (j / A) * Math.PI * 2, r = radii[i], x = Math.cos(a) * r, z = Math.sin(a) * r, k = i * A + j;
-    const h = terrainHeight(x, z, seed), d = r - LAKE_R;
-    pos[k * 3] = x; pos[k * 3 + 1] = h; pos[k * 3 + 2] = z;
-    const hollow = fbm2(x * 0.02 + 9, z * 0.02 + 4, seed + 2, 3);
-    const trees = KIND === 'home' ? sstep(0.5, 0.62, fbm2(x * 0.004 - 3, z * 0.004 + 6, seed + 31, 3)) * sstep(LAKE_R + 220, LAKE_R + 400, r) : 0;
-    mixc(c, snow, snowShade, (hollow - 0.35) * 1.6);
-    c.lerp(farWood, trees * 0.75);
-    // the mountain lake: crags and scree wherever the slope is too steep for snow to stay
-    const slope = KIND === 'tarn' ? (terrainHeight(x * (1 + 6 / r), z * (1 + 6 / r), seed) - h) / 6 : 0;
-    const crag = KIND === 'tarn' ? sstep(0.3, 0.6, slope + (hollow - 0.5) * 0.6) * sstep(4, 20, d) : 0;
-    if (KIND === 'tarn') c.lerp(mixc(c2, scree, screeD, hollow * 1.4 - 0.2), crag * 0.88);
-    mixc(c2, g1, g2, fbm2(x * 0.012, z * 0.012, seed + 7, 3) * 1.6 - 0.3);
-    c2.lerp(g3, sstep(60, 420, d) * 0.6);
-    c2.lerp(wood, trees * 0.85);
-    if (KIND === 'tarn') c2.lerp(mixc(cbase, scree, screeD, hollow), Math.max(crag, sstep(60, 260, h)) * 0.9);
-    if (KIND === 'bay') c2.lerp(mixc(c, tundra, tundraD, hollow), 0.75);
-    if (d < 3) c2.lerp(bank, 1 - sstep(-1, 3, d));
-    else if (d < 90 && hash2(i * 31 + 5, j * 17 + 3, seed) < 0.3) c2.lerp(flowers[Math.floor(hash2(i, j, seed + 99) * flowers.length)], 0.38);
-    if (KIND === 'bay') {
-      // the frozen sea: pack ice with darker pressure ridges in winter, open water in spring
-      const sea01 = 1 - landOf(x, z);
-      const ridge = 1 - sstep(0, 0.035, Math.abs(fbm2(x * 0.01 + 4, z * 0.01, seed + 70, 3) - 0.5));
-      c.lerp(mixc(c2, pack, packD, ridge + (hollow - 0.4)), sea01);
-      c2.lerp(mixc(cbase, sea, seaD, hollow), sea01);
-    }
-    ca[k * 3] = c.r; ca[k * 3 + 1] = c.g; ca[k * 3 + 2] = c.b;
-    cb[k * 3] = c2.r; cb[k * 3 + 1] = c2.g; cb[k * 3 + 2] = c2.b;
-  }
-  const idx: number[] = [];
-  for (let i = 0; i < radii.length - 1; i++) for (let j = 0; j < A; j++) {
-    const a = i * A + j, b = i * A + ((j + 1) % A), d = (i + 1) * A + j, e = (i + 1) * A + ((j + 1) % A);
-    idx.push(a, b, d, b, e, d);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
-  geo.setAttribute('colorB', new THREE.BufferAttribute(cb, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  const mat = stdMat({ roughness: 0.95 });
-  const u = blendMaterial(mat, 'env-shore');
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'shore';
-  return { object: mesh, setSpring(t) { u.value = sstep(0, 1, t); mat.roughness = 0.95; } };
+/** How thick the forest stands at a point: 0 none, 1 a dark wood. */
+function woodAt(x: number, z: number, seed: number): number {
+  if (KIND === 'bay') return 0;
+  const d = Math.hypot(x, z) - LAKE_R;
+  const clump = fbm2(x * 0.0075 + 5, z * 0.0075 - 2, seed + 61, 3), wide = fbm2(x * 0.0024 - 3, z * 0.0024 + 6, seed + 31, 3);
+  let k = sstep(0.36, 0.56, clump * 0.6 + wide * 0.5 + Math.min(0.1, d * 0.0003));
+  k *= sstep(5, 26, d);
+  if (KIND === 'tarn') k *= 1 - sstep(16, 52, terrainHeight(x, z, seed) + (clump - 0.5) * 30);
+  return k;
 }
 
+export function createShoreTerrain(seed: number): EnvPart {
+  const A = 360;
+  const radii = [-3, -1, 0.5, 2, 4, 7, 10, 14, 19, 25, 32, 40, 50, 62, 76, 92, 110, 130, 154, 182, 214, 250, 290, 334, 384, 440, 500, 566, 640, 720, 810, 900, 1000].map((d) => LAKE_R + d);
+  if (KIND === 'bay') radii.push(LAKE_R + 1300, LAKE_R + 1800, LAKE_R + 2600);
+  const geo = polarGrid(radii.length, A, (i, a) => {
+    const r = radii[i], x = Math.cos(a) * r, z = Math.sin(a) * r, d = r - LAKE_R;
+    const h = terrainHeight(x, z, seed);
+    let crag = 0;
+    if (KIND === 'tarn' && d > 0) {
+      // measured over a stretch as long as the mesh is wide there, or single points would speckle the slope
+      const w = 10 + d * 0.09, up = terrainHeight(x * (1 + w / r), z * (1 + w / r), seed) - terrainHeight(x * (1 - w / r), z * (1 - w / r), seed);
+      const across = terrainHeight(x - z / r * w, z + x / r * w, seed) - terrainHeight(x + z / r * w, z - x / r * w, seed);
+      crag = sstep(0.26, 0.74, Math.hypot(up, across * 0.8) / (w * 2)) * sstep(4, 20, d);
+    }
+    return { r, h, land: [woodAt(x, z, seed), crag, KIND === 'bay' ? 1 - landOf(x, z) : 0, d / 100] };
+  });
+  const mesh = new THREE.Mesh(geo, createLandMaterial({ sea: KIND === 'bay', tundra: KIND === 'bay' }));
+  mesh.name = 'shore'; mesh.frustumCulled = false;
+  return { object: mesh, setSpring() {} };
+}
+
+/** How the mountains round each lake are scaled (x and z, y): close and tall round the tarn, low and far round the bay. */
+const MOUNTAINS: Record<LakeId, [number, number]> = { home: [1, 0.6], tarn: [0.5, 1.0], bay: [1.2, 0.24] };
+
 export function createMountains(seed: number): EnvPart {
-  const A = 300, R0 = 1280, R1 = 2750, RINGS = 15;
+  const A = 640, R0 = 1180, R1 = 2900, RINGS = 46;
   const rand = rng(seed * 7 + 3);
   // a ring of named peaks on top of the ridged range; one great horn to the north, behind the ship
-  const peaks: { a: number; h: number; w: number; r: number }[] = [{ a: -Math.PI / 2, h: 520, w: 0.085, r: 1900 }, { a: -Math.PI / 2 + 0.33, h: 250, w: 0.1, r: 2050 }, { a: -Math.PI / 2 - 0.4, h: 300, w: 0.12, r: 1980 }];
-  for (let i = 0; i < 22; i++) peaks.push({ a: rand() * Math.PI * 2, h: 120 + rand() * 330, w: 0.06 + rand() * 0.1, r: 1750 + rand() * 500 });
+  const peaks: { a: number; h: number; w: number; r: number; sk: number }[] = [{ a: -Math.PI / 2, h: 560, w: 0.13, r: 1950, sk: 0.4 }, { a: -Math.PI / 2 + 0.33, h: 290, w: 0.12, r: 2100, sk: -0.3 }, { a: -Math.PI / 2 - 0.4, h: 360, w: 0.14, r: 2030, sk: 0.2 }];
+  for (let i = 0; i < 20; i++) peaks.push({ a: rand() * Math.PI * 2, h: 140 + rand() * 340, w: 0.12 + rand() * 0.11, r: 1800 + rand() * 480, sk: rand() - 0.5 });
+  /** Sharp crests with broad flanks, every fold carved by the next smaller one. */
+  const ridges = (x: number, z: number): number => {
+    let v = 0, amp = 0.5, f = 0.00125, w = 1, norm = 0;
+    for (let o = 0; o < 6; o++) {
+      const n = 1 - Math.abs(2 * noise2(x * f + 11.3 * o, z * f - 7.7 * o, seed + 40 + o * 9) - 1);
+      const r2 = n * n * w;
+      v += r2 * amp; norm += amp; w = Math.min(1, r2 * 1.7 + 0.12); amp *= 0.52; f *= 2.07;
+      if (o === 0) { x += z * 0.17; z -= x * 0.13; }
+    }
+    return v / norm;
+  };
   const height = (a: number, r: number): number => {
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     const f = (r - R0) / (R1 - R0);
-    const env = Math.pow(Math.sin(Math.min(1, f * 1.25) * Math.PI * 0.8) / Math.sin(Math.PI * 0.8 * 0.625), 1) * (f < 0.5 ? 1 : 1 - (f - 0.5) * 0.9);
-    const e = Math.max(0, Math.min(1.05, env));
-    const ridged = 1 - Math.abs(2 * fbm2(x * 0.0011 + 2, z * 0.0011 - 4, seed + 40, 4) - 1);
-    let h = 150 + 430 * Math.pow(ridged, 1.6) + (fbm2(x * 0.005, z * 0.005, seed + 41, 3) - 0.5) * 150;
+    const e = sstep(0, 0.42, f) * (1 - sstep(0.62, 1.1, f) * 0.75);
+    const wx = x + (fbm2(x * 0.0016, z * 0.0016, seed + 71, 3) - 0.5) * 420, wz = z + (fbm2(x * 0.0016 + 9, z * 0.0016 + 4, seed + 72, 3) - 0.5) * 420;
+    const rg = ridges(wx, wz);
+    let h = 40 + 820 * Math.pow(rg, 1.15);
     for (const p of peaks) {
-      let da = Math.abs(a - p.a) % (Math.PI * 2); if (da > Math.PI) da = Math.PI * 2 - da;
-      const dr = (r - p.r) / 420;
-      h += p.h * Math.exp(-(da * da) / (p.w * p.w)) * Math.exp(-dr * dr);
+      let da = (a - p.a) % (Math.PI * 2); if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2;
+      const dr = (r - p.r) / 520, u = da / p.w;
+      if (Math.abs(u) > 3) continue;
+      // a horn: steep to one side, its flanks cut by ribs
+      const q = Math.sqrt(u * u * (u * p.sk > 0 ? 1.7 : 0.8) + dr * dr * 1.4);
+      h += p.h * Math.pow(Math.max(0, 1 - q * 0.5), 1.25) * (0.35 + 1.1 * rg);
     }
     // the bay: no hills to the north, where the frozen sea goes on to the horizon
-    if (KIND === 'bay') h *= 0.1 + 0.9 * sstep(-0.3, 0.3, Math.sin(a));
+    if (KIND === 'bay') h *= 0.04 + 0.96 * sstep(-0.3, 0.3, Math.sin(a));
     return h * e;
   };
-  const P: THREE.Vector3[] = [];
-  for (let i = 0; i <= RINGS; i++) for (let j = 0; j < A; j++) {
-    const r = R0 + ((R1 - R0) * i) / RINGS, a = (j / A) * Math.PI * 2 + (i % 2) * (Math.PI / A);
-    // jitter so the facets do not line up in rings
-    const jr = r + (hash2(i, j, seed + 3) - 0.5) * 60 * (i > 0 && i < RINGS ? 1 : 0);
-    P.push(new THREE.Vector3(Math.cos(a) * jr, height(a, jr), Math.sin(a) * jr));
-  }
-  const tris: THREE.Vector3[] = [];
-  for (let i = 0; i < RINGS; i++) for (let j = 0; j < A; j++) {
-    const a = P[i * A + j], b = P[i * A + ((j + 1) % A)], d = P[(i + 1) * A + j], e = P[(i + 1) * A + ((j + 1) % A)];
-    if (i % 2 === 0) tris.push(a, d, b, b, d, e); else tris.push(a, e, b, a, d, e);
-  }
-  const n = tris.length;
-  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), ca = new Float32Array(n * 3), cb = new Float32Array(n * 3);
-  const rock = C(0x4b5666), rock2 = C(0x626b78), snow = C(0xf2f6fa), snowBlue = C(0xcfdeeb), pine = C(0x3c5148), pineS = C(0x2f5a36), alp = C(0x6d9a4c), rockWarm = C(0x6b6a66);
-  const ab = new THREE.Vector3(), ac = new THREE.Vector3(), nn = new THREE.Vector3(), cen = new THREE.Vector3(), c = new THREE.Color(), c2 = new THREE.Color();
-  for (let t = 0; t < n; t += 3) {
-    const a = tris[t], b = tris[t + 1], d = tris[t + 2];
-    nn.crossVectors(ab.subVectors(b, a), ac.subVectors(d, a)).normalize();
-    if (nn.y < 0) { tris[t + 1] = d; tris[t + 2] = b; nn.multiplyScalar(-1); }
-    cen.copy(a).add(b).add(d).multiplyScalar(1 / 3);
-    const noise = fbm2(cen.x * 0.004, cen.z * 0.004, seed + 50, 3), tint = hash2(t, 7, seed);
-    // towards the sun side the snow is bright, away from it blue
-    const lit = sstep(-0.3, 0.6, nn.x * -0.5 + nn.z * 0.35 + nn.y * 0.4);
-    // winter: snow everywhere it can lie, rock on the steep faces, dark woods at the foot
-    mixc(c, snowBlue, snow, lit);
-    const steep = 1 - sstep(0.5, 0.72, nn.y + (noise - 0.5) * 0.3);
-    c.lerp(mixc(c2, rock, rock2, tint), steep * 0.92);
-    c.lerp(pine, (1 - sstep(70, 210, cen.y + noise * 80)) * 0.8);
-    // spring: the snow line climbs, alps and woods below
-    const line = 430 + noise * 170;
-    const cap = sstep(line - 40, line + 60, cen.y) * (1 - steep * 0.75);
-    const cs = new THREE.Color();
-    mixc(cs, rockWarm, rock2, tint).lerp(rock, steep * 0.5);
-    cs.lerp(alp, (1 - sstep(230, 400, cen.y + noise * 90)) * (1 - steep * 0.6));
-    cs.lerp(pineS, (1 - sstep(90, 250, cen.y + noise * 90)) * 0.85);
-    cs.lerp(mixc(c2, snowBlue, snow, lit), cap);
-    for (let k = 0; k < 3; k++) {
-      const p = tris[t + k], o = (t + k) * 3;
-      pos[o] = p.x; pos[o + 1] = p.y; pos[o + 2] = p.z;
-      nor[o] = nn.x; nor[o + 1] = nn.y; nor[o + 2] = nn.z;
-      ca[o] = c.r; ca[o + 1] = c.g; ca[o + 2] = c.b;
-      cb[o] = cs.r; cb[o + 1] = cs.g; cb[o + 2] = cs.b;
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
-  geo.setAttribute('colorB', new THREE.BufferAttribute(cb, 3));
-  const mat = stdMat({ roughness: 0.9 });
-  const u = blendMaterial(mat, 'env-mountains');
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.name = 'mountains';
-  mesh.frustumCulled = false;
-  return { object: mesh, setSpring(t) { u.value = sstep(0.05, 0.95, t); } };
-}
-
-function pineGeometry(): THREE.BufferGeometry {
-  const g = new Geo(true);
-  g.cyl(0.035, 0.05, 0.3, [0, 0.15, 0], 0x4a3524, { seg: 5, open: true, colorB: 0x5a4028 });
-  const tiers: [number, number, number][] = [[0.36, 0.42, 0.2], [0.29, 0.38, 0.42], [0.21, 0.32, 0.62], [0.13, 0.26, 0.8]];
-  const snow = C(0xeef4f9), green = C(0x2f4d3d), g1 = C(0x2c6a34), g2 = C(0x3f8a44);
-  tiers.forEach(([r, h, y], i) => {
-    g.cone(r, h, [0, y + h / 2, 0], 0xffffff, {
-      seg: 7, rot: [0, i * 0.7, 0],
-      paint: (p, n, a, b) => {
-        const top = sstep(y + h * 0.15, y + h * 0.75, p.y);
-        if (n.y < -0.5) { a.set(0x22382d); b.set(0x1f4a28); return; }
-        a.copy(green).lerp(snow, 0.25 + top * 0.75);
-        b.copy(g1).lerp(g2, top);
-      },
-    });
+  const [mxz, my] = MOUNTAINS[KIND];
+  const geo = polarGrid(RINGS + 1, A, (i, a) => {
+    const f = i / RINGS, r = R0 + (R1 - R0) * (0.35 * f + 0.65 * f * f * (1.6 - 0.6 * f));
+    return { r, h: height(a, r), land: [0, 0, 0, 0] };
   });
-  return g.build();
+  const mesh = new THREE.Mesh(geo, createLandMaterial({ peaks: true, treeline: KIND === 'tarn' ? 90 : KIND === 'bay' ? -500 : 128, snowline: KIND === 'tarn' ? 330 : KIND === 'bay' ? 60 : 270 }));
+  mesh.name = 'mountains'; mesh.frustumCulled = false;
+  mesh.scale.set(mxz, my, mxz);   // lower peaks leave room for the sky, which is the show at night
+  return { object: mesh, setSpring() {} };
 }
 
 function fruitTreeGeometry(): { wood: THREE.BufferGeometry; bloom: THREE.BufferGeometry } {
@@ -250,43 +184,25 @@ export function createForest(seed: number): EnvPart {
   const nearCabin = (x: number, z: number, d: number) => Math.hypot(x - SHORE.x, z - (SHORE.z + CABIN_BACK)) < d || (Math.abs(x - SHORE.x) < 9 && z > SHORE.z - 34 && z < SHORE.z + 50);
   const q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3();
 
-  // pines
-  // the bay's coast is bare; on the mountain lake the pines stop where the slopes get steep
-  const PINES = KIND === 'bay' ? 0 : KIND === 'tarn' ? 260 : 1400;
-  const pineMat = stdMat({ roughness: 0.9 });
-  const uPine = blendMaterial(pineMat, 'env-pine');
-  // the pines stand in slices round the lake, each its own mesh, so the slices behind the camera are not drawn
+  // the spruces: thick along the shore, and on over the hills as far as the eye can make out a tree
+  // (the bay's coast is bare; on the mountain lake they stop where the slopes get steep)
   const SLICES = 16;
-  const pineGeo = pineGeometry();
-  const slices: { m: THREE.Matrix4[]; c: THREE.Color[] }[] = Array.from({ length: SLICES }, () => ({ m: [], c: [] }));
-  let n = 0;
-  for (let tries = 0; n < PINES && tries < 60000; tries++) {
-    const a = rand() * Math.PI * 2, r = LAKE_R + 8 + Math.pow(rand(), 1.5) * (KIND === 'tarn' ? 260 : 332);
+  const spots: TreeSpot[] = [];
+  const NEAR_N = KIND === 'bay' ? 0 : KIND === 'tarn' ? 1100 : 4200, ALL = KIND === 'bay' ? 0 : KIND === 'tarn' ? 2600 : 15000;
+  for (let tries = 0; spots.length < ALL && tries < 160000; tries++) {
+    const close = spots.length < NEAR_N;
+    const a = rand() * Math.PI * 2, r = LAKE_R + (close ? 7 + Math.pow(rand(), 1.4) * 230 : 150 + Math.sqrt(rand()) * (KIND === 'tarn' ? 330 : 760));
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (nearCabin(x, z, 40)) continue;
-    if (KIND === 'tarn' && terrainHeight(x, z, seed) > 18 + rand() * 30) continue;
-    const clump = fbm2(x * 0.011 + 5, z * 0.011 - 2, seed + 61, 3);
-    if (clump < 0.36 + rand() * 0.22) continue;
-    const h = (8 + rand() * 9) * (0.8 + clump * 0.5);
-    p.set(x, terrainHeight(x, z, seed) - 0.3, z);
-    e.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06); q.setFromEuler(e);
-    s.set(h * (0.85 + rand() * 0.3), h, h * (0.85 + rand() * 0.3));
-    const l = 0.82 + rand() * 0.3;
-    const slice = slices[Math.min(SLICES - 1, Math.floor((a / (Math.PI * 2)) * SLICES))];
-    slice.m.push(new THREE.Matrix4().compose(p, q, s));
-    slice.c.push(new THREE.Color().setRGB(l, l, l * (0.96 + rand() * 0.08)));
-    n++;
+    if (nearCabin(x, z, 38)) continue;
+    const w = woodAt(x, z, seed), k = rand();
+    // lone trees out in the open, birches where the wood begins
+    if (k > w * w * 0.97 + (KIND === 'tarn' ? 0.0015 : 0.012)) continue;
+    const birch = w < 0.62 && rand() < 0.34;
+    const h = birch ? 7 + rand() * 6 : (6.5 + rand() * rand() * 15) * (0.72 + w * 0.42) * (close ? 1 : 1.08);
+    spots.push({ x, y: terrainHeight(x, z, seed) - 0.25, z, h, kind: birch ? 1 : 0, seed: (rand() * 1e9) | 0 });
   }
-  for (const slice of slices) {
-    if (!slice.m.length) continue;
-    const pines = new THREE.InstancedMesh(pineGeo, pineMat, slice.m.length);
-    pines.name = 'pines';
-    slice.m.forEach((m, k) => { pines.setMatrixAt(k, m); pines.setColorAt(k, slice.c[k]); });
-    pines.instanceMatrix.needsUpdate = true;
-    if (pines.instanceColor) pines.instanceColor.needsUpdate = true;
-    pines.computeBoundingSphere();
-    group.add(pines);
-  }
+  const trees = spots.length ? createTrees(spots) : null;
+  if (trees) group.add(trees.group);
 
   // the orchard: bare twigs in winter, blossom in spring
   const FRUIT = KIND === 'home' ? 160 : 0;   // the Marigold's orchard grows round the great lake only
@@ -295,13 +211,12 @@ export function createForest(seed: number): EnvPart {
   const uWood = blendMaterial(woodMat, 'env-fruit');
   const uBloom = { value: 0 };
   const bloomMat = stdMat({ roughness: 0.8, emissive: 0xffdce8, emissiveIntensity: 0.22 });
-  bloomMat.onBeforeCompile = (sh) => {
+  hook(bloomMat, 'env-bloom', (sh) => {
     sh.uniforms.uBloom = uBloom;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uBloom;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= uBloom;');
-  };
-  bloomMat.customProgramCacheKey = () => 'env-bloom';
+  });
   // in slices round the lake like the pines (most of the orchard is behind the camera when it looks out from the cabin)
   const orchard: { trunk: THREE.Matrix4[]; bloom: THREE.Matrix4[]; c: THREE.Color[] }[] = Array.from({ length: SLICES }, () => ({ trunk: [], bloom: [], c: [] }));
   let f = 0;
@@ -337,8 +252,10 @@ export function createForest(seed: number): EnvPart {
 
   return {
     object: group,
+    caster: trees?.caster,
+    look: trees ? (eye, sun, time) => trees.update(eye, sun, time) : undefined,
+    setDetail(q) { trees?.setNear(q === 'high' ? 105 : q === 'medium' ? 62 : 0, q !== 'low'); },
     setSpring(t) {
-      uPine.value = sstep(0, 0.7, t);
       uWood.value = sstep(0.3, 0.9, t);
       uBloom.value = sstep(0.5, 1, t);
       for (const b of blooms) b.visible = uBloom.value > 0.001;
