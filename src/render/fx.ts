@@ -66,7 +66,7 @@ export class Particles {
             vec4 n = texture2D(uNoise, u);
             float r = sqrt(d) + (n.r - 0.5) * 0.9 + (n.b - 0.5) * 0.4, soft = 1.0 - smoothstep(0.05, 0.95, r);
             soft *= 1.0 - smoothstep(0.7, 1.0, sqrt(d));
-            if (vInfo.y > 1.5) a = soft * smoothstep(0.0, 0.85, vInfo.x) * 0.5;
+            if (vInfo.y > 1.5) a = soft * smoothstep(0.0, 0.85, vInfo.x) * 0.36;
             else {
               float grain = texture2D(uNoise, u * 4.1 + 0.3).g;
               a = (soft * soft * 0.55 + smoothstep(0.56, 0.66, grain) * soft * 0.8) * smoothstep(0.0, 0.55, vInfo.x);
@@ -75,7 +75,7 @@ export class Particles {
           }
           // it does not end in a hard line where it touches the ice
           a *= smoothstep(-0.02, 0.1, vGround.x - q.y * vGround.y + vGround.y * 0.12);
-          vec3 c = vCol.rgb * lit * mix(uLight, vec3(1.0), min(vCol.a, 1.0)) * (1.0 + vCol.a * 2.5);
+          vec3 c = vCol.rgb * lit * mix(uLight * vec3(0.93, 1.0, 1.07), vec3(1.0), min(vCol.a, 1.0)) * (1.0 + vCol.a * 2.5);
           gl_FragColor = vec4(c, a);
         }`,
     });

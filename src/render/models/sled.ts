@@ -184,7 +184,7 @@ export function createSled(): SledModel {
       const slots = Math.max(1, Math.ceil(shown.length / look.beds.length));
       const z = b.z + b.l / 2 - ((along + 0.5) / slots) * b.l;
       m.scale.setScalar(fit);
-      m.position.set(((i * 37) % 7 - 3) * 0.015, tops[bi] - bb.min.y * fit + 0.01, z);
+      m.position.set(((i * 37) % 7 - 3) * 0.015, tops[bi] - bb.min.y * fit * 0.7, z);   // finds lie askew: let them settle a little instead of standing on a corner
       m.rotation.set(0, ((i * 53) % 11) * 0.5, 0);
     });
   };

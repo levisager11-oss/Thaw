@@ -7,10 +7,16 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "2.0.4",
-  "update_title": "Battery saver sets the quality",
+  "version": "3.0",
+  "update_title": "A real Nordic winter",
   "notes": [
-    "While Battery saver is on, the Picture quality choice is dimmed and locked. Turn the saver off and your own choice is back."
+    "The whole game has a new look: snowy mountains, deep spruce forests, clear dark ice that mirrors the sky, and light that goes from morning to sunset to northern lights.",
+    "Your skater is new: a warm parka, a knitted hat and a scarf in the wind, smoother moves, breath in the cold and powder off the skates.",
+    "Everything you find in the ice, every tool, the cabin, the ship, the plane and the whale have been built anew in wood, wool, brass and iron.",
+    "New menus: wool patches and paper tags out on the ice, a signpost for a menu, the buyer's cabin with real shelves, a hand-drawn map and a journal with a picture of every find.",
+    "\"Your winter so far\" in the menu shows how far you have skated, what you have freed and your best tricks.",
+    "Phones can buzz when you land or crash. Shake and vibration can be switched off in the settings.",
+    "Your lakes, finds and coins are all still there, and older phones get a lighter picture that runs as smoothly as before."
   ],
   "score_order": "high",
   "score_format": "points",
@@ -19,10 +25,10 @@
   "join_param": "room",
   "cover_image": "toki/cover.jpg",
   "screenshots": [
+    "toki/shot-play.jpg",
     "toki/shot-tarn.jpg",
     "toki/shot-bay.jpg",
-    "toki/shot-start.jpg",
-    "toki/shot-play.jpg"
+    "toki/shot-cabin.jpg"
   ],
   "folder": "dist",
   "boards": [

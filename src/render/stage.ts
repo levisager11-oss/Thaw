@@ -23,8 +23,8 @@ interface Tier extends IceQuality { banks: boolean; pixelRatio: number; maxPixel
 export function cracksSize(q: Quality): number { return TIERS[q].cracks; }
 const TIERS: Record<Quality, Tier> = {
   low: { pixelRatio: 1, maxPixels: 1280 * 720, crackSteps: 2, bubbleSteps: 2, auroraSteps: 4, reflection: false, caustics: false, shadow: 0, relief: false, banks: false, bloom: false, msaa: 0, reflScale: 0, underScale: 0.5, trail: 512, cracks: 512 },
-  medium: { pixelRatio: 1.5, maxPixels: 1920 * 1080, crackSteps: 4, bubbleSteps: 3, auroraSteps: 6, reflection: true, caustics: true, shadow: 1024, relief: true, banks: true, bloom: true, msaa: 2, reflScale: 0.4, underScale: 0.5, trail: 1024, cracks: 1024 },
-  high: { pixelRatio: 2, maxPixels: 2560 * 1440, crackSteps: 6, bubbleSteps: 5, auroraSteps: 10, reflection: true, caustics: true, shadow: 2048, relief: true, banks: true, bloom: true, msaa: 4, reflScale: 0.5, underScale: 0.75, trail: 2048, cracks: 1024 },
+  medium: { pixelRatio: 1.5, maxPixels: 1920 * 1080, crackSteps: 4, bubbleSteps: 3, auroraSteps: 8, reflection: true, caustics: true, shadow: 1024, relief: true, banks: true, bloom: true, msaa: 2, reflScale: 0.4, underScale: 0.5, trail: 1024, cracks: 1024 },
+  high: { pixelRatio: 2, maxPixels: 2560 * 1440, crackSteps: 6, bubbleSteps: 5, auroraSteps: 14, reflection: true, caustics: true, shadow: 2048, relief: true, banks: true, bloom: true, msaa: 4, reflScale: 0.5, underScale: 0.75, trail: 2048, cracks: 1024 },
 };
 
 /** How each lake's ice looks: a tint, how clear it is (added to its depth), salt, and the haze over it. */

@@ -26,8 +26,10 @@ vec3 auroraColor(vec3 d) {
   vec2 p = d.xz / (d.y + 0.2);
   float t = uTime * 0.0075;
   vec3 col = vec3(0.0);
+  // every pixel starts its slices at a slightly different height, so the slices never show as stripes
+  float start = 0.12 + 0.76 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   for (int i = 0; i < AURORA_STEPS; i++) {
-    float fi = (float(i) + 0.5) / float(AURORA_STEPS);
+    float fi = (float(i) + start) / float(AURORA_STEPS);
     // slices of the curtain, higher and higher: stacking them draws the vertical rays
     vec2 q = p * (1.0 + fi * 0.62) * 0.068 + vec2(t, -t * 0.55);
     vec2 fold = (textureLod(uNoise, q * 1.7 + vec2(0.0, t * 1.6), 0.0).rg - 0.5) * 0.09;
@@ -91,6 +93,9 @@ vec3 skyColor(vec3 d) {
   float lowSun = smoothstep(0.42, 0.02, uSunDir.y);          // a high sun has a small glare, a low one sets the horizon alight
   c += uSunColor * sunUp * (pow(sd, 5.0) * (0.02 + 0.06 * lowSun) + pow(sd, 32.0) * (0.07 + 0.12 * lowSun) + pow(sd, 260.0) * 0.5 + pow(sd, 3.0) * low * (0.04 + 0.2 * lowSun));
   c += uSunColor * sunUp * smoothstep(0.99952, 0.99982, sd) * 26.0;
+#ifndef CLOUD_BANKS
+  c += uSunColor * sunUp * pow(sd, 1500.0) * 2.4;            // the lightest level has no bloom: the glare round the disc is painted
+#endif
   float moonUp = smoothstep(-0.05, 0.1, uMoonDir.y) * uNight;
   if (moonUp > 0.0) {
     float md = max(dot(d, uMoonDir), 0.0);
