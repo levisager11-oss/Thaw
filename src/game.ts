@@ -323,11 +323,15 @@ export async function startThaw(canvas: HTMLCanvasElement, uiRoot: HTMLElement, 
     shot.target.set(0, 10 * K, 0); shot.fov = 48;
     view.shot = shot;
   }
+  /** The title: you on the ice by the lit cabin. On a wide screen they stand right of the letters, upright between them and the buttons. */
   function introShot(t: number): void {
-    const b = state.body;
-    shot.pos.set(b.x + 9 + Math.sin(t * 0.07) * 3, 3.6 + Math.sin(t * 0.05) * 0.6, b.z + 13);
-    shot.target.set(b.x - 14, 4.5, b.z - 110);
-    shot.fov = 52;
+    const S = world.def.shore, aspect = window.innerWidth / Math.max(1, window.innerHeight), wide = Math.min(1, Math.max(0, (aspect - 0.8) / 0.6));
+    const px = S.x + 15.5 + Math.sin(t * 0.07) * 1.6, pz = S.z - 38.5 - (1 - wide) * 8, py = 2.5 + Math.sin(t * 0.05) * 0.4;
+    const mx = S.x + 3 - px, mz = S.z - 14 - pz;
+    shot.fov = 44;
+    const turn = Math.atan(0.44 * wide * Math.tan((shot.fov * Math.PI) / 360) * aspect), c = Math.cos(turn), n = Math.sin(turn);
+    shot.pos.set(px, py, pz);
+    shot.target.set(px + mx * c + mz * n, 5.2 - (1 - wide) * 0.6, pz + mz * c - mx * n);
     view.shot = shot;
   }
 

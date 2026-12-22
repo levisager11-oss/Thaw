@@ -4,13 +4,13 @@ import { onFirstTrip } from '../core/goals';
 import { skyTime } from '../core/lakes';
 import { orderName } from '../core/orders';
 import type { Ctx } from './ctx';
-import { button, coinToken, crystal, h, icon, retrigger, setText, toggle } from './dom';
+import { button, coinToken, h, icon, retrigger, ringArt, setText, toggle } from './dom';
 import { bearing, fmt, relBearing, slotsUsed } from './format';
-import { TOOL_ICONS, type IconName } from './icons';
+import { pic } from './pics';
 
 const COMPASS_FOV = (100 * Math.PI) / 180; // shown to each side of straight ahead
-const HEX = 'M40 3 77 24 77 68 40 89 3 68 3 24Z';
-const DEP_CAP = 16;   // up to this many slots the sled is drawn as little ice blocks, above it as a bar
+/** How the load is stacked on each sled: blocks side by side. */
+const stackCols = (cap: number) => (cap <= 6 ? 3 : cap <= 10 ? 5 : cap <= 16 ? 8 : cap <= 26 ? 9 : cap <= 40 ? 10 : 16);
 const STATION_KEYS: StationKind[] = ['crew', 'machine', 'lamp'];
 
 interface Marker { el: HTMLElement; dist: HTMLElement | null; x: number; z: number; on: boolean; shownX: number; edge: boolean; wanted: boolean; wantedShown: boolean; under: boolean }
@@ -19,34 +19,34 @@ export function createHud(ctx: Ctx) {
   const { game } = ctx;
   const st = game.state;
 
-  // ----- top left: coins, sled, hull -----
-  const coinTok = coinToken();
+  // ----- top left: the purse, what is freed so far, the buyer's orders -----
   const coinNum = h('span', 'coin-num', '0');
-  const coins = h('div', 'coins', coinTok, h('span', 'coin-plate', coinNum));
-  const sledNum = h('span', 'sled-num', '0/6');
-  const cubes = h('div', 'sled-cubes');
-  const sledFill = h('div', 'sled-fill');
-  const sledBar = h('div', 'sled-bar', sledFill);
-  const sled = h('div', 'sled', h('div', 'sled-head', icon('sled'), h('span', 'sled-label', 'Sled'), sledNum), cubes, sledBar);
-  const hullFill = h('div', 'hull-fill');
+  const coins = h('div', 'coins felt', coinToken(), coinNum);
+  const hullPics = h('div', 'hull-pics');
   const hullNum = h('span', 'hull-num');
   const hullLabel = h('span', 'hull-label', 'Hull');
-  const hull = h('div', 'hull hidden', h('div', 'hull-ship', hullFill), h('div', 'hull-text', hullLabel, hullNum));
-  // the buyer's orders: three tags, shown once the first load is sold
+  const hull = h('div', 'hull felt hidden', hullPics, h('div', 'hull-text', hullLabel, hullNum));
+  let hullFree: HTMLElement | null = null;
+  // three paper tags, shown once the first load is sold
   const orderRows = [0, 1, 2].map(() => {
-    const gem = h('i', 'order-gem'), name = h('span', 'order-name'), n = h('span', 'order-n'), pay = h('span', 'order-pay');
-    const el = h('div', 'order slab gone', gem, name, n, pay);
-    return { el, name, n, pay, sig: '' };
+    const art = h('span', 'order-pic'), name = h('span', 'order-name'), n = h('span', 'order-n'), pay = h('span', 'order-pay');
+    const el = h('div', 'order paper gone', art, name, n, pay);
+    return { el, art, name, n, pay, sig: '' };
   });
   const orders = h('div', 'orders hidden', h('div', 'orders-head', 'The buyer wants'), ...orderRows.map((r) => r.el));
-  const left = h('div', 'hud-left', coins, sled, hull, orders);
+  const left = h('div', 'hud-left', h('div', 'purse', coins, hull), orders);
+
+  // ----- bottom left: the sled from the side, with its load on it -----
+  const sledNum = h('span', 'sled-num', '0/6');
+  const cubes = h('div', 'sled-cubes');
+  const sled = h('div', 'sled', h('div', 'sled-load', cubes), h('div', 'sled-deck'), h('div', 'sled-runner'), h('div', 'sled-tag paper', sledNum));
 
   // ----- top right: time, map, menu, friends -----
-  const sky = h('div', 'sky');
+  const sky = h('div', 'sky felt');
   sky.innerHTML = '<svg viewBox="0 0 60 36"><path class="sky-arc" d="M6 30A24 24 0 0 1 54 30" fill="none"/><path class="sky-line" d="M2 30h56"/><g class="sky-dot" transform="translate(6 30)"><g class="sun"><circle r="5.2"/><path d="M0-9v3M0 6v3M-9 0h3M6 0h3M-6.400-6.400l2.100 2.100M4.300 4.300l2.100 2.100M6.400-6.400l-2.100 2.100M-4.300 4.300l-2.100 2.100"/></g><path class="moon" d="M1.500-7a7 7 0 1 0 5.800 10.200A5.800 5.800 0 0 1 1.500-7z"/></g></svg>';
   const skyDot = sky.querySelector('.sky-dot') as SVGGElement;
-  const mapBtn = button('icon-btn', [icon('map')], () => { ctx.sound('click'); ctx.open('map'); }, 'Map');
-  const menuBtn = button('icon-btn', [icon('menu')], () => { ctx.sound('click'); ctx.open('menu', 'main'); }, 'Menu');
+  const mapBtn = button('icon-btn felt', [icon('map')], () => { ctx.sound('click'); ctx.open('map'); }, 'Map');
+  const menuBtn = button('icon-btn felt', [icon('menu')], () => { ctx.sound('click'); ctx.open('menu', 'main'); }, 'Menu');
   const chips = h('div', 'chips');
   const right = h('div', 'hud-right', h('div', 'hud-right-row', sky, mapBtn, menuBtn), chips);
 
@@ -58,13 +58,13 @@ export function createHud(ctx: Ctx) {
   const zoneSub = h('div', 'zone-sub');
   const coreSegs = [1, 2, 3, 4, 5].map((n) => h('i', 'l' + n));
   const core = h('div', 'core', ...coreSegs);
-  const zone = h('div', 'zone', core, h('div', 'zone-text', zoneName, zoneSub));
+  const zone = h('div', 'zone felt', core, h('div', 'zone-text', zoneName, zoneSub));
   // what to do next: shares its place with the zone name, which covers it for a moment
   const goalTag = h('span', 'goal-tag', 'Next');
   const goalText = h('span', 'goal-text');
   const goalSub = h('span', 'goal-sub');
   const goalFill = h('i', 'goal-fill');
-  const goal = h('div', 'goal hidden', goalTag, h('div', 'goal-body', goalText, goalSub), h('div', 'goal-bar', goalFill));
+  const goal = h('div', 'goal paper hidden', goalTag, h('div', 'goal-body', goalText, goalSub), h('div', 'goal-bar', goalFill));
   const under = h('div', 'under', zone, goal);
   const centre = h('div', 'hud-top', compass, under);
 
@@ -87,11 +87,9 @@ export function createHud(ctx: Ctx) {
   shipMk.x = 0; shipMk.z = 0; shipMk.on = true;
   let lakeShown = '';
 
-  // ----- bottom centre: tool, speed, flow -----
+  // ----- bottom right: tool, speed, flow -----
   const toolIco = h('div', 'tool-ico');
-  const ring = h('div', 'tool-ring');
-  ring.innerHTML = `<svg viewBox="0 0 80 92"><defs><linearGradient id="thaw-aur" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#7dffb2"/><stop offset="1" stop-color="#b48cff"/></linearGradient></defs><path class="ring-bg" d="${HEX}"/><path class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" d="${HEX}"/></svg>`;
-  const ringFg = ring.querySelector('.ring-fg') as SVGPathElement;
+  const ring = ringArt();
   const toolName = h('div', 'tool-name');
   const flowFill = h('div', 'flow-fill');
   const flowBar = h('div', 'flow-bar', h('div', 'flow-glow'), h('div', 'flow-clip', flowFill, h('i', 'flow-sheen')));
@@ -99,21 +97,21 @@ export function createHud(ctx: Ctx) {
   const flow = h('div', 'flow', flowLabel, flowBar);
   const speedNum = h('span', 'speed-num', '0');
   const speed = h('div', 'speed', speedNum, h('span', 'speed-unit', 'km/h'));
-  const tool = h('div', 'tool', h('div', 'tool-disc', ring, crystal(toolIco)), h('div', 'tool-side', toolName, speed, flow));
+  const tool = h('div', 'tool', h('div', 'tool-side felt', speed, flow), h('div', 'tool-disc', h('div', 'tool-patch felt'), ring.el, toolIco, toolName));
 
   // ----- build bar and the shore prompt -----
   const build = h('div', 'build hidden');
   const buildBtns = {} as Record<StationKind, { el: HTMLButtonElement; n: HTMLElement; shown: number }>;
   STATION_KEYS.forEach((kind, i) => {
     const n = h('span', 'badge', '0');
-    const el = button('build-btn hidden', [icon(kind as IconName), h('span', 'build-name', STATIONS[kind].name), n, h('kbd', 'key', String(i + 1))], () => place(kind), 'Place ' + STATIONS[kind].name);
+    const el = button('build-btn felt hidden', [pic(kind), h('span', 'build-name', STATIONS[kind].name), n, h('kbd', 'key', String(i + 1))], () => place(kind), 'Place ' + STATIONS[kind].name);
     buildBtns[kind] = { el, n, shown: -1 };
     build.append(el);
   });
   const prompt = button('shore-prompt hidden', [icon('cabin'), h('span', 'prompt-text', 'Trade'), h('kbd', 'key', 'E')], () => { ctx.sound('open'); ctx.open('shop'); }, 'Trade at the cabin');
   const bottom = h('div', 'hud-bottom', prompt, build);
 
-  const el = h('div', 'hud', left, centre, right, bottom, tool);
+  const el = h('div', 'hud', left, centre, right, bottom, sled, tool);
 
   function place(kind: StationKind): void {
     if (st.player.inventory[kind] <= 0) return;
@@ -122,7 +120,7 @@ export function createHud(ctx: Ctx) {
 
   // ----- what is on show (so the DOM is only touched on a change) -----
   let coinShown = st.player.coins, coinTarget = coinShown, coinText = -1;
-  let sledUsed = -1, sledCap = -1, sledSig = -1, sledCubes = 0, toolShown = -1, ringShown = -1, cutting = false;
+  let sledUsed = -1, sledCap = -1, sledSig = -1, sledCubes = 0, toolShown = -1, cutting = false;
   const cubeEls: HTMLElement[] = [], cubeCls: string[] = [];
   let flowShown = -1, multShown = 0, speedShown = -1, hullShown = -1, zoneShown = -1, zoneT = 0, skyShown = -1, night = false;
   let chipsKey = '', compassW = 0, pxPerRad = 1, headingShown = NaN, mapT = 0, distT = 0;
@@ -190,17 +188,15 @@ export function createHud(ctx: Ctx) {
     const c = Math.round(coinShown);
     if (c !== coinText) { coinText = c; coinNum.textContent = fmt(c); }
 
-    // sled: little ice blocks in slots, tinted by the zone they were cut in (finds in amber); a bar when it is huge
+    // sled: the blocks stacked on it, tinted by the zone they were cut in (finds in brass)
     const used = slotsUsed(p.cargo), cap = SLEDS[Math.min(p.sled, SLEDS.length - 1)].value;
     let sig = used * 7 + 3;
     for (let i = 0; i < p.cargo.length; i++) { const c = p.cargo[i]; sig = (sig * 31 + (c.kind === 'find' ? 9 : c.zone) * 5 + c.slots) | 0; }
     if (cap !== sledCap) {
-      sledCap = cap;
-      const asCubes = cap <= DEP_CAP;
-      toggle(sled, 'bar', !asCubes);
-      sledCubes = asCubes ? cap : 0;
+      sledCap = sledCubes = cap;
       cubes.replaceChildren(); cubeEls.length = 0; cubeCls.length = 0;
-      cubes.style.setProperty('--cols', String(cap <= 8 ? cap : cap <= 12 ? Math.ceil(cap / 2) : 8));
+      sled.style.setProperty('--cols', String(stackCols(cap)));
+      sled.dataset.size = cap <= 10 ? 's' : cap <= 26 ? 'm' : 'l';
       for (let i = 0; i < sledCubes; i++) { const c = h('i', 'e'); cubeEls.push(c); cubeCls.push('e'); cubes.append(c); }
       sledSig = -1; sledUsed = -1;
     }
@@ -209,18 +205,14 @@ export function createHud(ctx: Ctx) {
       sledUsed = used; sledSig = sig;
       sledNum.textContent = `${used}/${cap}`;
       toggle(sled, 'full', used >= cap);
-      if (sledCubes) {
-        let k = 0;
-        for (const c of p.cargo) {
-          const cls = c.kind === 'find' ? 'f' : 'z' + Math.max(1, Math.min(5, c.zone | 0));
-          for (let n = 0; n < c.slots && k < sledCubes; n++, k++) {
-            if (cubeCls[k] !== cls) { cubeEls[k].className = cls + (grew && cubeCls[k] === 'e' ? ' new' : ''); cubeCls[k] = cls; }
-          }
+      let k = 0;
+      for (const c of p.cargo) {
+        const cls = c.kind === 'find' ? 'f' : 'z' + Math.max(1, Math.min(5, c.zone | 0));
+        for (let n = 0; n < c.slots && k < sledCubes; n++, k++) {
+          if (cubeCls[k] !== cls) { cubeEls[k].className = cls + (grew && cubeCls[k] === 'e' ? ' new' : ''); cubeCls[k] = cls; }
         }
-        for (; k < sledCubes; k++) if (cubeCls[k] !== 'e') { cubeEls[k].className = 'e'; cubeCls[k] = 'e'; }
-      } else {
-        sledFill.style.transform = `scaleX(${Math.min(1, used / cap).toFixed(3)})`;
       }
+      for (; k < sledCubes; k++) if (cubeCls[k] !== 'e') { cubeEls[k].className = 'e'; cubeCls[k] = 'e'; }
     }
 
     // the lake: where its cabin is, what lies in the middle
@@ -230,6 +222,7 @@ export function createHud(ctx: Ctx) {
       cabinMk.x = L.shore.x; cabinMk.z = L.shore.z;
       hullLabel.textContent = L.centre.label;
       shipMk.el.querySelector('.mk-flag')?.replaceChildren(icon(L.centre.model === 'plane' ? 'plane' : L.centre.model === 'whale' ? 'whale' : 'ship'));
+      hullPics.replaceChildren(pic(L.centre.model, 'frozen'), (hullFree = pic(L.centre.model, 'freed')));
       hullShown = -1; headingShown = NaN;
     }
     // hull
@@ -237,7 +230,7 @@ export function createHud(ctx: Ctx) {
       hullShown = st.hullFreed;
       const locks = L.centre.locks;
       toggle(hull, 'hidden', hullShown <= 0);
-      hullFill.style.transform = `scaleX(${Math.min(1, hullShown / locks).toFixed(3)})`;
+      if (hullFree) hullFree.style.clipPath = `inset(0 ${(100 - Math.min(1, hullShown / locks) * 100).toFixed(1)}% 0 0)`;
       hullNum.textContent = `${hullShown}/${locks}`;
       hull.setAttribute('aria-label', `${L.centre.label} freed ${hullShown} of ${locks}`);
     }
@@ -248,12 +241,10 @@ export function createHud(ctx: Ctx) {
     if (p.tool !== toolShown) {
       toolShown = p.tool;
       const def = TOOLS[Math.min(p.tool, TOOLS.length - 1)];
-      toolIco.replaceChildren(icon(TOOL_ICONS[Math.min(p.tool, TOOL_ICONS.length - 1)]));
+      toolIco.replaceChildren(pic('tool-' + Math.min(p.tool, TOOLS.length - 1)));
       toolName.textContent = def.name;
     }
-    const prog = b.cutting ? Math.max(0, Math.min(1, b.cutProgress)) : 0;
-    const pr = Math.round(prog * 100);
-    if (pr !== ringShown) { ringShown = pr; ringFg.style.strokeDashoffset = (100 * (1 - prog)).toFixed(1); }
+    ring.set(b.cutting ? b.cutProgress : 0);
     if (b.cutting !== cutting) { cutting = b.cutting; toggle(tool, 'cutting', cutting); }
 
     // flow: an aurora ribbon that heats up
@@ -261,7 +252,7 @@ export function createHud(ctx: Ctx) {
     if (fl !== flowShown) {
       flowShown = fl;
       const v = fl / 20;
-      flowFill.style.transform = `scaleX(${(v / TRICKS.flowMax).toFixed(3)})`;
+      flowFill.style.clipPath = `inset(0 ${(100 - (v / TRICKS.flowMax) * 100).toFixed(1)}% 0 0)`;
       toggle(tool, 'flow-on', v > 0.05);
       toggle(tool, 'flow-warm', v >= 2);
       toggle(tool, 'flow-hot', v >= 3);
@@ -337,8 +328,7 @@ export function createHud(ctx: Ctx) {
           row.sig = sg;
           toggle(row.el, 'gone', !o);
           if (!o) continue;
-          row.el.dataset.z = String(o.zone);
-          toggle(row.el, 'blocks', o.kind === 'block');
+          row.art.replaceChildren(pic(o.kind === 'block' ? 'block-' + Math.max(1, Math.min(5, o.zone)) : 'find-' + o.id));
           row.name.textContent = orderName(o);
           row.n.textContent = `${o.have}/${o.need}`;
           row.pay.textContent = '+' + fmt(o.reward);
@@ -370,7 +360,7 @@ export function createHud(ctx: Ctx) {
         for (const r of st.remotes.values()) {
           const dot = h('i', 'chip-dot');
           dot.style.background = '#' + (r.color >>> 0).toString(16).padStart(6, '0').slice(-6);
-          chips.append(h('div', 'chip', dot, h('span', null, r.name || 'Skater')));
+          chips.append(h('div', 'chip felt', dot, h('span', null, r.name || 'Skater')));
         }
       }
     }
@@ -400,6 +390,10 @@ export function createHud(ctx: Ctx) {
       placeMarker(guideMk, hd, b.x, b.z);
       for (const m of [cabinMk, shipMk]) {
         const under = starMk.on && Math.abs(m.shownX - starMk.shownX) < 34;
+        if (under !== m.under) { m.under = under; m.el.classList.toggle('under', under); }
+      }
+      for (const m of cardinals) {
+        const under = [cabinMk, shipMk, starMk, guideMk].some((o) => o.on && Math.abs(m.shownX - o.shownX) < 32);
         if (under !== m.under) { m.under = under; m.el.classList.toggle('under', under); }
       }
       for (const m of stationMks) placeMarker(m, hd, b.x, b.z, undefined, true);

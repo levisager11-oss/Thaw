@@ -95,11 +95,11 @@ void main() {
   // crags: bands of rock across the slope, with snow on every ledge
   vec2 cp = vec2(along * length(P), vW.y);
   vec4 broad = texture2D(uNoise, P.yx * 0.00137 + 0.43);
-  float ledge = texture2D(uNoise, vec2(cp.x / 211.0 + broad.g * 0.6, cp.y / 41.0 + n0.g * 1.9 + cp.x * 0.0011)).g, ledge2 = texture2D(uNoise, vec2(cp.x / 63.0 + n1.r * 0.3, cp.y / 12.7 + n0.b * 1.3)).r;
+  float ledge = texture2D(uNoise, vec2(cp.x / 211.0 + broad.g * 0.6 + cp.y * 0.0107, cp.y / 41.0 + n0.g * 1.9 + cp.x * 0.0011)).g, ledge2 = texture2D(uNoise, vec2(cp.x / 63.0 + n1.r * 0.3 + broad.b * 1.4 + cp.y * 0.0365, cp.y / 12.7 + cp.x * 0.0031 + n0.b * 1.3)).r;
   float cragN = vLand.y * 0.95 - 0.1 + (n0.r - 0.5) * 1.1 + (broad.r - 0.5) * 1.2 + (n1.g - 0.5) * 0.25 - smoothstep(0.42, 0.62, ledge * 0.6 + ledge2 * 0.42) * 0.36;
   float snowLie = 1.0 - smoothstep(0.40, 0.56, cragN);
   vec3 rock = mix(vec3(0.045, 0.051, 0.062), vec3(0.150, 0.152, 0.158), smoothstep(0.25, 0.75, ledge2 * 0.6 + n1.r * 0.4));
-  if (vLand.y > 0.02) Nd = normalize(Nd + (vec3(-P.y, 0.0, P.x) / length(P) * (ledge2 - 0.5) + vec3(0.0, ledge - 0.5, 0.0)) * (1.0 - snowLie) * 1.6);
+  if (vLand.y > 0.02) Nd = normalize(mix(N, Nd, mix(0.3, 1.0, snowLie)) + (vec3(-P.y, 0.0, P.x) / length(P) * (ledge2 - 0.5) + vec3(0.0, ledge - 0.5, 0.0)) * (1.0 - snowLie) * 1.3);
   float woods = 0.0, tree = 0.0;
 #endif
 

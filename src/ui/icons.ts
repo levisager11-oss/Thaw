@@ -52,4 +52,3 @@ export const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-export const TOOL_ICONS: IconName[] = ['pick', 'saw', 'auger', 'chainsaw', 'drill', 'rig'];

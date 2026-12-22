@@ -53,10 +53,12 @@ export function coinToken(size: '' | 'sm' = ''): HTMLSpanElement {
   return c;
 }
 
-/** A hexagonal crystal with an icon in it (tools, shop cards, finds). */
-export function crystal(ico: HTMLElement | null, cls = ''): HTMLSpanElement {
-  const c = document.createElement('span');
-  c.className = 'crystal ' + cls;
-  if (ico) c.append(ico);
-  return c;
+/** The ring round the tool that fills up while the ice is being cut. */
+export function ringArt(): { el: HTMLElement; set(v: number): void } {
+  const el = document.createElement('div');
+  el.className = 'tool-ring';
+  el.innerHTML = '<svg viewBox="0 0 92 92" aria-hidden="true"><path class="ring-fg" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" d="M46 4a42 42 0 1 1 0 84a42 42 0 1 1 0-84"/></svg>';
+  const fg = el.querySelector('.ring-fg') as SVGPathElement;
+  let shown = 0;
+  return { el, set(v) { const q = Math.round(Math.max(0, Math.min(1, v)) * 100); if (q !== shown) { shown = q; fg.style.strokeDashoffset = String(100 - q); el.classList.toggle('busy', q > 0); } } };
 }

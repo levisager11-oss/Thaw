@@ -1,7 +1,7 @@
 // Touch controls: a stick that appears under the left thumb, and Tool / Drift / Jump on the right.
 import type { Ctx } from './ctx';
-import { crystal, h, icon } from './dom';
-import { TOOL_ICONS } from './icons';
+import { h, icon, ringArt } from './dom';
+import { pic } from './pics';
 
 const STICK_R = 58;      // px the knob travels
 const DEAD = 0.12;
@@ -13,9 +13,10 @@ export function createTouch(ctx: Ctx) {
   const base = h('div', 'stick-base', h('i', 'sb-n'), h('i', 'sb-e'), h('i', 'sb-s'), h('i', 'sb-w'), knob);
   const zone = h('div', 'stick-zone', base);
   const toolIco = h('span', 'tb-ico');
-  const toolBtn = h('div', 'tbtn tbtn-tool', crystal(toolIco, 'tb-crystal'), h('span', 'tb-label', 'Tool'));
-  const driftBtn = h('div', 'tbtn tbtn-drift', icon('drift'), h('span', 'tb-label', 'Drift'));
-  const jumpBtn = h('div', 'tbtn tbtn-jump', icon('jump'), h('span', 'tb-label', 'Jump'));
+  const ring = ringArt();
+  const toolBtn = h('div', 'tbtn tbtn-tool felt', toolIco, h('span', 'tb-label', 'Tool'), ring.el);
+  const driftBtn = h('div', 'tbtn tbtn-drift felt', icon('drift'), h('span', 'tb-label', 'Drift'));
+  const jumpBtn = h('div', 'tbtn tbtn-jump felt', icon('jump'), h('span', 'tb-label', 'Jump'));
   const buttons = h('div', 'tbtns', driftBtn, jumpBtn, toolBtn);
   const el = h('div', 'touch', zone, buttons);
   for (const b of [toolBtn, driftBtn, jumpBtn]) { b.setAttribute('role', 'button'); }
@@ -101,7 +102,9 @@ export function createTouch(ctx: Ctx) {
         if (!active) this.release();
       }
       const t = ctx.game.state.player.tool;
-      if (t !== toolShown) { toolShown = t; toolIco.replaceChildren(icon(TOOL_ICONS[Math.min(t, TOOL_ICONS.length - 1)])); }
+      if (t !== toolShown) { toolShown = t; toolIco.replaceChildren(pic('tool-' + t)); }
+      const b = ctx.game.state.body;
+      ring.set(b.cutting ? b.cutProgress : 0);
     },
   };
 }

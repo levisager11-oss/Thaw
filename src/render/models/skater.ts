@@ -54,7 +54,7 @@ interface ToolDef {
   stow: { pos: V3; rot: V3; scale: number };
 }
 
-const TOOL_DEFS: ToolDef[] = [
+export const TOOL_DEFS: ToolDef[] = [
   { // ice pick: a short-handled pick, swung with one hand. Origin at the grip, handle along +y.
     build(g) {
       g.cyl(0.018, 0.022, 0.5, [0, 0.2, 0], WOOD, { seg: 6 });
