@@ -186,7 +186,8 @@ export function createFinale(ctx: Ctx) {
     key(e: KeyboardEvent): void {
       if (inStory) { if (e.key === 'Escape') showStats(); else next(); }
     },
-    tap(): void { if (inStory) next(); },
+    /** A tap on the story: the next line (true), or nothing to do (false). */
+    tap(): boolean { if (!inStory) return false; next(); return true; },
     reset(): void { close(); stage = -1; },
     frame(dt: number): void {
       if (inStory) { lineT += dt; if (lineT > 7) next(); }
