@@ -128,9 +128,9 @@ if (panel) later(250, () => {
   else if (panel === 'map') key('m');
   else {
     key('Escape');
-    const labels: Record<string, string> = { settings: 'Settings', journal: 'Journal', coop: 'Play together', howto: 'How to play', reset: 'Start over' };
+    const labels: Record<string, string> = { settings: 'Settings', journal: 'Journal', lakes: 'Lakes', coop: 'Play together', howto: 'How to play', reset: 'Start over' };
     if (labels[panel]) later(80, () => {
-      for (const b of document.querySelectorAll<HTMLButtonElement>('.item')) if (b.querySelector('.item-label')?.textContent === labels[panel]) b.click();
+      for (const b of document.querySelectorAll<HTMLButtonElement>('.plank')) if (b.querySelector('.plank-label')?.textContent === labels[panel]) b.click();
     });
   }
 });

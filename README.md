@@ -46,7 +46,7 @@ Opening the game with `?promo=1` starts in this mode, `?demo=1` also switches th
 
 `?record=1&scene=<0-4>&seed=<number>` is for [toki-clips](https://github.com/levisager11-oss/toki-clips), which films the daily promo videos: one scene plays by itself with no interface, the same way for the same seed (`src/record/promo.ts`). Players never load that code.
 
-`promo/` holds the cover picture, screenshots and a short clip (`thaw-promo.mp4`), all taken from the game itself.
+`promo/` holds the cover picture, a short clip (`thaw-promo.mp4`) and screenshots from before 3.0, all taken from the game itself, and the scripts that make the interface's pictures.
 
 ## Develop
 
@@ -59,8 +59,8 @@ npm run build      # the finished game in dist/
 ```
 
 - `src/core/`: the rules without any drawing: the lakes (`lakes.ts`: size, depths, finds, what lies in the middle, dangers, polar time), the lake itself (`world.ts`: made from a seed and the kind of lake; springs and leads), skating, cutting, selling, stations, the dangers and the ending (`sim.ts`), saving (`state.ts`), prices and balance (`config.ts`), the goal line and the first trip (`goals.ts`), the stories (`story.ts`).
-- `src/render/`: the picture (three.js): the ice shader (`ice.ts`: each lake's tint and clearness, salt, springs, leads, the first trip's glowing spot), the sky with the aurora (`sky.ts`), everything under the ice (`under.ts`), the skate trails (`trails.ts`), the models (`models/`: the land of each lake in `env.ts`, the plane and the whale in `centre.ts`), and the camera (`view.ts`).
-- `src/ui/`: the interface (plain DOM and CSS).
+- `src/render/`: the picture (three.js): the ice shader (`ice.ts`: each lake's tint and clearness, salt, springs, leads, the first trip's glowing spot), the sky with the aurora (`sky.ts`), everything under the ice (`under.ts`), the skate trails (`trails.ts`), the models (`models/`: the land of each lake in `env.ts` and `land.ts`, the plane and the whale in `centre.ts`), how surfaces are painted (`surface.ts`: wood, wool, iron, brass, rope, snow and frost, all worked out in the shader from a number each corner of a model carries), and the camera (`view.ts`). What each picture quality draws is one table, `TIERS` in `stage.ts`.
+- `src/ui/`: the interface (plain DOM and CSS, all of it in `styles.css`). `pics.ts` hands out the little pictures of tools, finds and lakes in `src/ui/pics/`: they are photographs of the game's own models, taken with `node promo/pictures.mjs [id …]` while `npm run dev` runs (`title` is the logo). Take them again after changing a model. `chart.ts` draws the map in ink. The wool, wood and paper in `src/ui/img/` come from `promo/textures.py`.
 - `src/audio/`: all sound and music, made in the browser with WebAudio, except two recorded ambience loops: `public/audio/tarn.mp3` (High Tarn) and `public/audio/bay.mp3` (Whalebone Bay), made with ElevenLabs sound effects, cut into seamless 26 s loops (2 s crossfade), mono 64 kbit/s, about -30 LUFS. `game.ts` registers them with `setSample('amb_tarn' | 'amb_bay', url)`; each loads after the first tap once the player is on its lake (a player who never leaves the great lake never downloads them), `loops.ts` fades each in on its own lake (the made wind drops to 30% under it) and out elsewhere (and stops it a few seconds after it falls silent), and if a file fails to load the made wind simply stays. They follow the sound-effects volume and the pause. `src/audio/audio.ts` is the one place to swap in more recorded tracks.
 - `src/net/` and `server/`: co-op.
 - `dev.html` shows only the ice, with the time of day and the camera in the address (`?t=0.7&q=high`).

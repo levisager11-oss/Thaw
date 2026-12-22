@@ -5,15 +5,13 @@
 // 1 / 2 / 3 (place a crew, machine, lamp), and H / Esc in promo recording mode (bring the interface back).
 // While a panel is open, #ui has data-panel="shop|menu|map|card" (otherwise "none"), and key presses
 // do not travel on to the game (except with the map, which leaves the skater free).
-import '@fontsource/barlow-condensed/latin-600.css';
-import '@fontsource/barlow-condensed/latin-600-italic.css';
-import '@fontsource/barlow-condensed/latin-700.css';
-import '@fontsource/barlow-condensed/latin-700-italic.css';
-import '@fontsource/barlow-condensed/latin-800.css';
-import '@fontsource/barlow-condensed/latin-800-italic.css';
-import '@fontsource/barlow/latin-400.css';
-import '@fontsource/barlow/latin-500.css';
-import '@fontsource/barlow/latin-600.css';
+import '@fontsource/josefin-sans/latin-600.css';
+import '@fontsource/josefin-sans/latin-700.css';
+import '@fontsource/jost/latin-400.css';
+import '@fontsource/jost/latin-500.css';
+import '@fontsource/jost/latin-600.css';
+import '@fontsource/jost/latin-700.css';
+import '@fontsource/caveat/latin-600.css';
 import './styles.css';
 import type { StationKind } from '../core/config';
 import type { GameAPI, GameState } from '../core/types';
@@ -224,7 +222,7 @@ export function createUI(game: GameAPI, root: HTMLElement): { frame(dt: number):
         const n = Math.floor(game.offlineEarned);
         if (n > 0) {
           game.offlineEarned = 0;
-          panels.showCard({ kicker: 'Welcome back', title: `+${fmt(n)} coins`, text: 'While you were away your crews kept cutting and hauling. This is what they earned.', ok: 'Thank them' });
+          panels.showCard({ pic: 'crew', kicker: 'Welcome back', title: `+${fmt(n)} coins`, text: 'While you were away your crews kept cutting and hauling. This is what they earned.', ok: 'Thank them' });
         }
       }
     }

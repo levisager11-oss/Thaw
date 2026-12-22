@@ -1,7 +1,12 @@
-// The skater: the player, and friends in co-op in another colour. A small rig of groups posed by
-// targets (ankles and hands are placed, knees and elbows follow), so every pose blends into the next.
+// The skater: the player, and friends in co-op in another colour. Dressed for the cold: a quilted parka with its hood
+// down, a knitted hat and scarf, mittens, wool trousers, socks rolled over leather boots, a canvas rucksack. One skin
+// over a small set of bones, posed by targets (ankles and hands are placed, knees and elbows follow), so every pose
+// blends into the next.
 import * as THREE from 'three';
-import { Geo, stdMat, type V3 } from './geo';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fbm2 } from '../../core/rng';
+import { SURF } from '../surface';
+import { Geo, madeOf, stdMat, type PartOpts, type V3 } from './geo';
 
 export interface SkaterPose {
   t: number; speed: number;
@@ -15,6 +20,8 @@ export interface SkaterPose {
 export interface SkaterModel {
   group: THREE.Group;
   toolTip: THREE.Object3D;
+  /** Where the breath comes from. */
+  mouth: THREE.Object3D;
   update(dt: number, p: SkaterPose): void;
   setTool(i: number): void;
   setColor(c: number): void;
@@ -29,10 +36,15 @@ const TAU = Math.PI * 2;
 const JACKET = (shade: number) => new THREE.Color().setRGB(shade, 0, shade);
 const TROUSERS = 0x232c38, SKIN = 0xe9c6a2, CREAM = 0xf3ecdc, MARIGOLD = 0xf29a1f, BOOT = 0x3b2c22, BLADE = 0xe4eff7;
 const IRON = 0x30353b, STEEL = 0xaab4bb, WOOD = 0x9a6b3c, ORANGE = 0xe8642a;
+const CANVAS = 0x6d6a48, STRAP = 0x5b3a22, FUR = 0xb59a78, HAIR = 0x5a3a22, SOCK = 0xcfc6b2, RUBBER = 0x1b1d20;
+const MADE = madeOf({
+  cloth: [TROUSERS, CANVAS], skin: [SKIN], knit: [CREAM, MARIGOLD, SOCK], leather: [BOOT, STRAP], metal: [BLADE, STEEL, 0xcfd8de],
+  rust: [IRON], wood: [WOOD], paint: [ORANGE, 0xc23b2e, 0xd9483a, 0xb5482c, 0x2a2c30], rubber: [RUBBER], brass: [0xc9773a], fur: [FUR, HAIR],
+});
 
 let sharedMat: THREE.MeshStandardMaterial | null = null;
 let sharedScarfMat: THREE.MeshStandardMaterial | null = null;
-const bodyMat = () => (sharedMat ??= stdMat({ roughness: 0.8 }));
+const bodyMat = () => (sharedMat ??= stdMat({ roughness: 0.8 }, 0.12));
 const scarfMat = () => (sharedScarfMat ??= stdMat({ roughness: 0.9, side: THREE.DoubleSide }));
 
 interface ToolDef {
@@ -42,7 +54,7 @@ interface ToolDef {
   stow: { pos: V3; rot: V3; scale: number };
 }
 
-const TOOL_DEFS: ToolDef[] = [
+export const TOOL_DEFS: ToolDef[] = [
   { // ice pick: a short-handled pick, swung with one hand. Origin at the grip, handle along +y.
     build(g) {
       g.cyl(0.018, 0.022, 0.5, [0, 0.2, 0], WOOD, { seg: 6 });
@@ -50,7 +62,7 @@ const TOOL_DEFS: ToolDef[] = [
       g.shape([[-0.04, 0.03], [0.05, 0.035], [0.27, -0.02], [0.05, -0.03], [-0.04, -0.03], [-0.1, -0.012], [-0.1, 0.012]], 0.035, [0, 0.43, 0], STEEL, { rot: [0, Math.PI / 2, 0], bevel: 0.006 });
     },
     tip: [0, 0.41, -0.27], gripR: [0, 0, 0], gripL: null,
-    stow: { pos: [0.02, 0.2, 0.14], rot: [0, 0, 0.5], scale: 1 },
+    stow: { pos: [0.02, 0.2, 0.29], rot: [0, 0, 0.5], scale: 1 },
   },
   { // hand saw: a long ice saw worked up and down with both hands on a T-handle. Origin where it meets the ice.
     build(g) {
@@ -62,7 +74,7 @@ const TOOL_DEFS: ToolDef[] = [
       g.cyl(0.024, 0.024, 0.4, [0, 1.13, 0], WOOD, { rot: [0, 0, Math.PI / 2], seg: 6 });
     },
     tip: [0, 0.02, -0.06], gripR: [0.15, 1.13, 0], gripL: [-0.15, 1.13, 0],
-    stow: { pos: [0.06, 0.0, 0.15], rot: [0, 0, -0.12], scale: 0.55 },
+    stow: { pos: [0.06, 0.0, 0.30], rot: [0, 0, -0.12], scale: 0.55 },
   },
   { // auger: a spiral bit cranked into the ice. Origin where it meets the ice.
     build(g) {
@@ -74,7 +86,7 @@ const TOOL_DEFS: ToolDef[] = [
       g.sphere(0.04, [0, 1.16, 0], WOOD, { seg: 7 });
     },
     tip: [0, 0.02, 0], gripR: [0.17, 1.02, 0], gripL: [0, 1.17, 0],
-    stow: { pos: [0.02, 0.02, 0.16], rot: [0.05, 0, 0.3], scale: 0.6 },
+    stow: { pos: [0.02, 0.02, 0.31], rot: [0.05, 0, 0.3], scale: 0.6 },
   },
   { // chainsaw. Origin at the engine, bar pointing -z.
     build(g) {
@@ -86,7 +98,7 @@ const TOOL_DEFS: ToolDef[] = [
       g.tube([[0, 0.1, 0.16], [0, 0.12, 0.3], [0, 0.0, 0.33], [0, -0.07, 0.18]], 0.018, 0x1b1d20, { seg: 4, res: 8 });
     },
     tip: [0, -0.03, -0.7], gripR: [0, 0.06, 0.31], gripL: [0, 0.22, -0.1],
-    stow: { pos: [0, 0.22, 0.2], rot: [-Math.PI / 2 - 0.2, 0, 0.4], scale: 0.85 },
+    stow: { pos: [0, 0.22, 0.35], rot: [-Math.PI / 2 - 0.2, 0, 0.4], scale: 0.85 },
   },
   { // hot-water drill: a steaming lance fed from a tank on the back. Origin where it meets the ice.
     build(g) {
@@ -99,7 +111,7 @@ const TOOL_DEFS: ToolDef[] = [
       g.tube([[0, 1.1, 0], [0, 1.22, 0.18], [0, 1.12, 0.4], [0, 0.98, 0.5]], 0.016, 0x1b1d20, { seg: 4, res: 9 });
     },
     tip: [0, 0.02, 0], gripR: [0.15, 0.98, 0], gripL: [-0.15, 0.98, 0],
-    stow: { pos: [0.16, 0.02, 0.12], rot: [0.1, 0, -0.1], scale: 0.6 },
+    stow: { pos: [0.16, 0.02, 0.27], rot: [0.1, 0, -0.1], scale: 0.6 },
   },
   { // cutting rig: a walk-behind frame of three circular blades. Origin on the ice under the blades.
     build(g) {
@@ -124,7 +136,7 @@ const TOOL_DEFS: ToolDef[] = [
       g.rod([-0.26, 0.9, 0.84], [0.26, 0.9, 0.84], 0.012, IRON, { seg: 4 });
     },
     tip: [0, 0.02, -0.25], gripR: [0.27, 0.99, 0.94], gripL: [-0.27, 0.99, 0.94],
-    stow: { pos: [0, 0.3, 0.24], rot: [Math.PI / 2 - 0.1, 0, 0], scale: 0.42 },
+    stow: { pos: [0, 0.3, 0.39], rot: [Math.PI / 2 - 0.1, 0, 0], scale: 0.42 },
   },
 ];
 
@@ -171,110 +183,303 @@ function mixPose(into: Pose, b: Pose, w: number): void {
 const ease = (x: number) => x * x * (3 - 2 * x);
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
+// ---------- the body ----------
+const sst = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** A value from a list of [where, value...] rows, smoothly between them. */
+function along(rows: number[][], x: number, k: number): number {
+  if (x <= rows[0][0]) return rows[0][k];
+  for (let i = 1; i < rows.length; i++) if (x <= rows[i][0]) return mix(rows[i - 1][k], rows[i][k], sst(rows[i - 1][0], rows[i][0], x));
+  return rows[rows.length - 1][k];
+}
+const BONES = ['hips', 'torso', 'head', 'armUL', 'armLL', 'armUR', 'armLR', 'legUL', 'legLL', 'legUR', 'legLR', 'footL', 'footR'] as const;
+type BoneName = (typeof BONES)[number];
+type Skin = (p: THREE.Vector3) => [BoneName, BoneName, number];   // two bones, and how much of the second
+
+/** The dressed body in its rest position (standing, arms down, the hip joint at the origin), with its bones' weights. */
+let bodyGeo: THREE.BufferGeometry | null = null;
+function bodyGeometry(): THREE.BufferGeometry {
+  if (bodyGeo) return bodyGeo;
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (skin: Skin, make: (g: Geo) => void) => {
+    const g = new Geo(false, MADE); make(g);
+    const geo = g.build(), pos = geo.getAttribute('position'), n = pos.count;
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), p = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const [a, b, w] = skin(p.fromBufferAttribute(pos, i));
+      si[i * 4] = BONES.indexOf(a); si[i * 4 + 1] = BONES.indexOf(b); sw[i * 4] = 1 - w; sw[i * 4 + 1] = w;
+    }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    parts.push(geo);
+  };
+  const rigid = (b: BoneName): Skin => () => [b, b, 0];
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  /** A ring that is not quite round: half its width, how far it reaches forward (-z) and back. */
+  const oval = (y: number, w: number, f: number, b: number, n: number, e = 2.35, cx = 0, cz = 0) => Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * TAU, c = Math.cos(a), s = Math.sin(a), k = Math.pow(Math.pow(Math.abs(c), e) + Math.pow(Math.abs(s), e), -1 / e);
+    return V(cx + c * k * w, y, cz + s * k * (s < 0 ? f : b));
+  });
+  /** A down jacket's quilting: puffs between seams, softly creased. */
+  const puff = (s: number, step: number) => Math.pow(Math.abs(Math.sin((Math.PI * s) / step)), 0.55);
+  /** The stitched line between two puffs lies in shade. */
+  const seam = (s: number, step: number) => 1 - 0.5 * Math.exp(-Math.pow((((s / step) % 1 + 1) % 1 - (((s / step) % 1 + 1) % 1 > 0.5 ? 1 : 0)) * step / 0.0085, 2));
+  const cloth: PartOpts = { surf: 'cloth', closed: true } as PartOpts & { closed: boolean };
+
+  // ----- the parka -----
+  const T = [[-0.19, 0.212, 0.15, 0.16], [-0.1, 0.212, 0.148, 0.16], [0.02, 0.19, 0.128, 0.138], [0.1, 0.168, 0.11, 0.116], [0.22, 0.182, 0.12, 0.126], [0.34, 0.202, 0.13, 0.138], [0.42, 0.204, 0.12, 0.134], [0.475, 0.176, 0.1, 0.116], [0.52, 0.12, 0.084, 0.1], [0.57, 0.088, 0.08, 0.09]];
+  const Q = 0.083;
+  const coat: Skin = (p) => {
+    if (p.y < 0) {      // the skirt of the coat goes along with the thighs
+      const k = sst(0.0, -0.12, p.y) * 0.9 * sst(-0.01, 0.07, Math.abs(p.x));
+      return ['hips', p.x < 0 ? 'legUL' : 'legUR', k];
+    }
+    return ['hips', 'torso', sst(-0.05, 0.2, p.y)];
+  };
+  add(coat, (g) => {
+    const rings: THREE.Vector3[][] = [];
+    for (let i = 0; i <= 92; i++) {
+      const y = mix(-0.19, 0.57, i / 92), q = y < 0.5 ? puff(y + 0.19, Q) : 0.8;
+      const w = along(T, y, 1), f = along(T, y, 2), b = along(T, y, 3);
+      const ring = oval(y, w, f, b, 28);
+      ring.forEach((p, k) => {
+        const a = (k / 28) * TAU, crease = (fbm2(a * 2.2 + 3, y * 13, 5, 2) - 0.5) * 0.012;
+        const m = 1 + (q * 0.014 - 0.006 + crease * (y < 0.5 ? 1 : 0.2)) / Math.hypot(p.x, p.z);
+        p.x *= m; p.z *= m;
+      });
+      rings.push(ring);
+    }
+    // the shoulders and the lowest quilt are a darker cloth
+    g.loft(rings, JACKET(0.9), { ...cloth, flip: true, paint: (p, _n, out) => { const s = (1 - 0.42 * sst(0.375, 0.385, p.y) - 0.35 * sst(-0.17, -0.18, p.y)) * (p.y < 0.5 ? seam(p.y + 0.19, Q) : 1); out.setRGB(out.r * s, 0, out.r * s); } });
+    const inner = oval(-0.186, 0.185, 0.118, 0.13, 28); g.cap(inner, JACKET(0.18), { surf: 'cloth' });
+  });
+  add((p) => ['hips', 'torso', sst(-0.05, 0.2, p.y)], (g) => {
+    // zip, storm flap, chest pockets with their flaps
+    for (let i = 0; i < 9; i++) { const y = -0.12 + i * 0.075, z = -(along(T, y, 2) + 0.012); g.box([0.034, 0.078, 0.012], [0.004, y, z], JACKET(0.42), { surf: 'cloth' }); }
+    for (const s of [-1, 1]) {
+      g.box([0.088, 0.085, 0.022], [s * 0.095, 0.27, -0.128], JACKET(0.8), { surf: 'cloth', rot: [0.04, s * -0.26, 0] });
+      g.box([0.094, 0.028, 0.028], [s * 0.095, 0.315, -0.132], JACKET(0.5), { surf: 'cloth', rot: [0.04, s * -0.26, 0] });
+      g.sphere(0.007, [s * 0.098, 0.308, -0.149], BLADE, { seg: 5 });
+    }
+    // the hood lies on the shoulders, edged with fur
+    g.add(new THREE.TorusGeometry(0.105, 0.05, 10, 22, Math.PI * 1.25), [0, 0.515, 0.055], JACKET(0.72), { surf: 'cloth', rot: [Math.PI / 2 - 0.35, 0, -Math.PI * 0.125], scale: [1.08, 0.92, 1.2] });
+    g.add(new THREE.TorusGeometry(0.128, 0.026, 9, 34, Math.PI * 1.36), [0, 0.565, 0.045], FUR, { rot: [Math.PI / 2 - 0.42, 0, -Math.PI * 0.18], scale: [1.05, 0.95, 1.15] });
+  });
+  // ----- the scarf round the neck -----
+  add((p) => ['torso', 'head', sst(0.55, 0.64, p.y) * 0.6], (g) => {
+    g.torus(0.082, 0.036, [0, 0.572, -0.004], MARIGOLD, { rot: [Math.PI / 2 + 0.1, 0, 0], seg: 14, tube: 6, scale: [1.02, 1, 1.15] });
+    g.torus(0.075, 0.032, [0.004, 0.612, -0.006], MARIGOLD, { rot: [Math.PI / 2 - 0.12, 0.1, 0], seg: 14, tube: 6, scale: [1, 1, 1.1] });
+    g.sphere(0.046, [0.05, 0.572, 0.082], MARIGOLD, { seg: 8, scale: [1.1, 0.9, 0.8] });
+  });
+  // ----- arms: from inside the shoulder to the wrist, then the mitten -----
+  for (const side of [-1, 1]) {
+    const U: BoneName = side < 0 ? 'armUL' : 'armUR', L: BoneName = side < 0 ? 'armLL' : 'armLR';
+    const sleeve: Skin = (p) => {
+      const s = SHOULDER_Y - p.y;            // down the arm
+      if (s < 0.14) return ['torso', U, Math.max(sst(-0.05, 0.075, s), sst(0.16, 0.235, Math.abs(p.x)) * 0.85)];
+      return [U, L, sst(UPPER - 0.055, UPPER + 0.055, s)];
+    };
+    add(sleeve, (g) => {
+      const R = [[-0.062, 0.004], [-0.052, 0.045], [-0.02, 0.078], [0.05, 0.084], [0.16, 0.073], [UPPER, 0.066], [0.4, 0.064], [0.49, 0.056], [0.52, 0.046]];
+      const rings: THREE.Vector3[][] = [];
+      for (let i = 0; i <= 64; i++) {
+        const s = i === 0 ? -0.062 : mix(-0.052, 0.515, (i - 1) / 63), r = along(R, s, 1) + (s > 0 ? puff(s + 0.02, 0.071) * 0.012 - 0.005 : 0);
+        const cx = side * (SHOULDER_X - 0.05 * sst(0.06, -0.06, s)), y = SHOULDER_Y - s;
+        rings.push(Array.from({ length: 16 }, (_, k) => {
+          const a = (k / 16) * TAU, c = 1 + (fbm2(a * 1.8 + side * 5, s * 16, 9, 2) - 0.5) * 0.16 * sst(0.02, 0.1, s);
+          return V(cx + Math.cos(a) * r * c * 0.96, y, Math.sin(a) * r * c * 1.05);
+        }));
+      }
+      g.loft(rings, JACKET(0.88), { ...cloth, paint: (p, _n, out) => { const d = SHOULDER_Y - p.y, s = (1 - 0.42 * sst(0.375, 0.385, p.y)) * (d > 0 ? seam(d + 0.02, 0.071) : 1); out.setRGB(out.r * s, 0, out.r * s); } });
+      g.cyl(0.05, 0.054, 0.03, [side * SHOULDER_X, SHOULDER_Y - 0.505, 0], JACKET(0.4), { seg: 9, surf: 'cloth' });
+    });
+    add(rigid(L), (g) => {
+      const x = side * SHOULDER_X, y = SHOULDER_Y - UPPER - FORE;
+      // a long ribbed cuff with two stripes, the hand, the thumb
+      g.cyl(0.043, 0.047, 0.075, [x, y - 0.004, 0], CREAM, { seg: 9 });
+      g.cyl(0.0455, 0.0465, 0.012, [x, y + 0.008, 0], 0xb3362c, { seg: 9, surf: 'knit' }); g.cyl(0.0455, 0.0465, 0.012, [x, y - 0.014, 0], MARIGOLD, { seg: 9 });
+      g.sphere(0.05, [x, y - 0.083, -0.004], CREAM, { seg: 9, scale: [0.72, 1.32, 1.02] });
+      g.sphere(0.05, [x + side * -0.004, y - 0.118, -0.012], CREAM, { seg: 8, scale: [0.66, 0.85, 0.94] });
+      g.capsule(0.019, 0.045, [x - side * 0.02, y - 0.07, -0.046], CREAM, { seg: 6, rot: [0.62, 0, side * -0.18] });
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; g.box([0.012, 0.012, 0.006], [x + side * 0.035, y - 0.085 + Math.sin(a) * 0.022, Math.cos(a) * 0.022], 0xb3362c, { rot: [a, Math.PI / 2, 0], surf: 'knit' }); }
+    });
+    // ----- legs -----
+    const UL: BoneName = side < 0 ? 'legUL' : 'legUR', LL: BoneName = side < 0 ? 'legLL' : 'legLR', F: BoneName = side < 0 ? 'footL' : 'footR';
+    const X = side * 0.095;
+    add((p) => (p.y > -0.2 ? ['hips', UL, sst(0.06, -0.08, p.y)] : [UL, LL, sst(-THIGH + 0.065, -THIGH - 0.065, p.y)]), (g) => {
+      const R = [[-0.06, 0.05], [0.07, 0.072], [0.16, 0.086], [0.22, 0.09], [0.34, 0.08], [THIGH, 0.074], [0.52, 0.073], [0.62, 0.07], [0.72, 0.062], [0.76, 0.066]];
+      const rings: THREE.Vector3[][] = [];
+      for (let i = 0; i <= 44; i++) {
+        const s = mix(-0.06, 0.765, i / 44), r = along(R, s, 1), knee = Math.exp(-Math.pow((s - THIGH) / 0.09, 2)), low = sst(0.6, 0.75, s);
+        rings.push(Array.from({ length: 16 }, (_, k) => {
+          const a = (k / 16) * TAU, back = Math.max(0, Math.sin(a));
+          // wool bags at the knee and bunches above the sock
+          const fold = Math.sin(s * 105 + Math.cos(a) * 1.5) * (0.0045 * knee * back + 0.0035 * low) + (fbm2(a * 1.6 + side * 3, s * 9, 21, 2) - 0.5) * 0.014;
+          return V(X + Math.cos(a) * (r + fold), -s, Math.sin(a) * (r + fold) * 1.05 + 0.012 * sst(0.5, 0.65, s));
+        }));
+      }
+      g.loft(rings, TROUSERS, { closed: true, paint: (p, _n, out) => { if (p.z < -0.03 && Math.abs(p.y + THIGH) < 0.085) out.multiplyScalar(0.62); } });
+    });
+    add(rigid(LL), (g) => {
+      // the sock, rolled down over the boot
+      g.torus(0.062, 0.022, [X, -0.765, 0.012], SOCK, { rot: [Math.PI / 2, 0, 0], seg: 12, tube: 6 });
+      g.torus(0.06, 0.02, [X, -0.735, 0.012], SOCK, { rot: [Math.PI / 2, 0, 0], seg: 12, tube: 6 });
+      g.torus(0.0655, 0.0105, [X, -0.75, 0.012], 0xb3362c, { rot: [Math.PI / 2, 0, 0], seg: 12, tube: 5, surf: 'knit' });
+    });
+    // (the top of the boot gives with the ankle)
+    add((p) => [F, LL, sst(0.045, 0.15, p.y + THIGH + SHIN) * 0.8], (g) => {
+      const Y = -THIGH - SHIN;       // the ankle
+      const ring = (z: number, w: number, top: number, bot: number) => Array.from({ length: 14 }, (_, k) => { const a = (k / 14) * TAU, c = Math.cos(a), s = Math.sin(a), e = Math.pow(Math.pow(Math.abs(c), 2.6) + Math.pow(Math.abs(s), 2.6), -1 / 2.6); return V(X + c * e * w, Y + (s > 0 ? mix((top + bot) / 2, top, s * e) : mix((top + bot) / 2, bot, -s * e)), z); });
+      const toe: [number, number, number, number][] = [[0.093, 0.012, 0.0, -0.045], [0.083, 0.032, 0.05, -0.054], [0.055, 0.042, 0.09, -0.056], [0.01, 0.044, 0.095, -0.056], [-0.04, 0.043, 0.07, -0.056], [-0.09, 0.047, 0.035, -0.056], [-0.135, 0.046, 0.013, -0.055], [-0.17, 0.037, 0.0, -0.052], [-0.19, 0.022, -0.012, -0.047], [-0.198, 0.006, -0.026, -0.036]];
+      g.loft(toe.map((t) => ring(...t)), BOOT, { closed: true });
+      const shaft: THREE.Vector3[][] = [];
+      for (const [y, r, z] of [[0.05, 0.05, 0.012], [0.08, 0.051, 0.013], [0.11, 0.054, 0.014], [0.135, 0.058, 0.014], [0.143, 0.05, 0.014]] as const) shaft.push(oval(Y + y, r * 0.95, r * 1.1, r, 14, 2.2, X, z));
+      g.loft(shaft, BOOT, { closed: true, flip: true });
+      g.torus(0.054, 0.012, [X, Y + 0.136, 0.012], FUR, { rot: [Math.PI / 2, 0, 0], seg: 11, tube: 5 });
+      // the sole, the welt, laces criss-crossed up the front
+      g.box([0.086, 0.013, 0.2], [X, Y - 0.056, -0.045], 0x1d1612, { surf: 'leather' });
+      g.box([0.034, 0.008, 0.1], [X, Y + 0.052, -0.062], 0x2a1d15, { rot: [0.72, 0, 0], surf: 'leather' });
+      for (let i = 0; i < 6; i++) { const u = i / 5, z = mix(-0.1, -0.036, u), y = mix(0.034, 0.125, u * u * 0.6 + u * 0.4); for (const q of [-1, 1]) g.rod([X - 0.019 * q, Y + y, z], [X + 0.019 * q, Y + y + 0.012, z + 0.009], 0.0032, CREAM, { seg: 4 }); }
+      // the blade in its two holders, curling up at the toe
+      for (const z of [-0.12, 0.035]) { g.cyl(0.017, 0.026, 0.026, [X, Y - 0.069, z], STEEL, { seg: 8, scale: [0.72, 1, 1.35] }); }
+      g.shape([[-0.215, -0.063], [-0.232, -0.068], [-0.236, -0.079], [-0.222, -0.092], [-0.19, -0.1], [0.11, -0.1], [0.118, -0.094], [0.112, -0.08], [-0.17, -0.079], [-0.2, -0.074]], 0.0065, [X, Y, 0], BLADE, { rot: [0, -Math.PI / 2, 0], bevel: 0.0012 });
+    });
+  }
+  // the seat of the trousers
+  add(rigid('hips'), (g) => g.sphere(0.12, [0, -0.02, 0.004], TROUSERS, { seg: 9, scale: [1.2, 0.8, 0.82] }));
+
+  // ----- the head -----
+  add(rigid('head'), (g) => {
+    const H = NECK_Y + 0.02;
+    g.cyl(0.05, 0.056, 0.11, [0, H + 0.005, 0.008], SKIN, { seg: 8 });
+    const face = new THREE.SphereGeometry(1, 30, 24), p = face.getAttribute('position');
+    const bump = (x: number, y: number, cx: number, cy: number, sx: number, sy: number) => Math.exp(-Math.pow((x - cx) / sx, 2) - Math.pow((y - cy) / sy, 2));
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), front = Math.max(0, -z);
+      const jaw = 1 - 0.3 * sst(0.0, -1.0, y);
+      const X = x * 0.083 * jaw, Y = y * 0.112;
+      let Z = z * 0.098 * (z > 0 ? 1.02 : 1 - 0.08 * sst(-0.2, -1, y));
+      const nose = bump(x, y, 0, -0.1, 0.13, 0.17) * 0.021 + bump(x, y, 0, -0.2, 0.17, 0.075) * 0.011;
+      const eyes = (bump(x, y, -0.36, 0.1, 0.2, 0.13) + bump(x, y, 0.36, 0.1, 0.2, 0.13)) * -0.0075;
+      const brow = (bump(x, y, -0.34, 0.28, 0.26, 0.09) + bump(x, y, 0.34, 0.28, 0.26, 0.09)) * 0.0035;
+      const cheek = (bump(x, y, -0.5, -0.2, 0.2, 0.2) + bump(x, y, 0.5, -0.2, 0.2, 0.2)) * 0.004;
+      const mouth = bump(x, y, 0, -0.47, 0.24, 0.06) * 0.004 - bump(x, y, 0, -0.42, 0.24, 0.02) * 0.002, chin = bump(x, y, 0, -0.78, 0.26, 0.16) * 0.008;
+      Z -= (nose + eyes + brow + cheek + mouth + chin) * sst(0.1, 0.5, front);
+      p.setXYZ(i, X, Y, Z);
+    }
+    face.computeVertexNormals();
+    const rosy = new THREE.Color(0xd98a72), lip = new THREE.Color(0xb8665a), F = H + 0.118;
+    g.add(face, [0, F, 0], SKIN, { paint: (q, _n, out) => {
+      if (q.z > -0.02) return;
+      const y = (q.y - F) / 0.112, x = q.x / 0.083;
+      out.lerp(rosy, 0.55 * Math.min(1, bump(x, y, -0.52, -0.22, 0.24, 0.2) + bump(x, y, 0.52, -0.22, 0.24, 0.2) + bump(x, y, 0, -0.18, 0.16, 0.1)));
+      out.lerp(lip, 0.85 * Math.min(1, bump(x, y, 0, -0.45, 0.24, 0.05)));
+    } });
+    for (const s of [-1, 1]) {
+      g.sphere(0.0135, [s * 0.031, F + 0.012, -0.0795], 0xf4f1ea, { seg: 7, surf: 'glass' });
+      g.sphere(0.0075, [s * 0.0305, F + 0.0118, -0.0888], 0x3a5a6e, { seg: 6, surf: 'glass' });
+      g.sphere(0.0042, [s * 0.0305, F + 0.0118, -0.0938], 0x0b0c0e, { seg: 5, surf: 'glass' });
+      g.capsule(0.0036, 0.026, [s * 0.032, F + 0.0325, -0.0905], HAIR, { rot: [0, s * 0.35, Math.PI / 2 + s * 0.14], seg: 5 });
+      g.capsule(0.0026, 0.02, [s * 0.031, F + 0.0225, -0.0895], 0x8a5f4c, { rot: [0, s * 0.3, Math.PI / 2 + s * 0.06], seg: 5, surf: 'skin' });
+      g.sphere(0.02, [s * 0.081, F - 0.002, 0.004], SKIN, { seg: 6, scale: [0.4, 1.2, 0.8] });
+    }
+    // hair at the temples and the nape
+    for (let i = 0; i < 15; i++) {
+      const a = 0.28 + (i / 14) * (Math.PI - 0.56), len = 0.045 + 0.03 * Math.sin(a) + (i % 3) * 0.006;
+      const x = Math.cos(a) * 0.084, z = Math.sin(a) * 0.094 + 0.004;
+      g.capsule(0.0155, len, [x, F - 0.012 - len * 0.35, z], HAIR, { rot: [Math.sin(a) * -0.2, 0, Math.cos(a) * 0.2], seg: 5 });
+    }
+    // ----- the hat: ribbed wool, a turned-up brim with a pattern knitted in, a bobble
+    const hat: THREE.Vector3[][] = [], N = 48;
+    for (let i = 0; i <= 14; i++) {
+      const u = i / 14, y = Math.sin(u * Math.PI * 0.5) * 0.128, r = Math.cos(u * Math.PI * 0.5) * 0.1 + 0.004;
+      hat.push(Array.from({ length: N }, (_, k) => { const a = (k / N) * TAU, m = r * (1 + 0.022 * Math.cos(a * 24) * (1 - u * 0.7)); return V(Math.cos(a) * m * 0.95, F + 0.035 + y - 0.012 * Math.cos(a - Math.PI / 2) * -1 * (1 - u), Math.sin(a) * m * 1.05 + 0.006 + u * 0.018); }));
+    }
+    const band = new THREE.Color(0xb3362c), gold = new THREE.Color(MARIGOLD);
+    g.loft(hat, CREAM, { closed: true, flip: true, paint: (q, _n, out) => {
+      // a row of little diamonds round the hat
+      const a = Math.atan2(q.z, q.x) / TAU * 16, y = (q.y - F - 0.092) / 0.017, d = Math.abs(((a % 1) + 1) % 1 - 0.5) * 2 + Math.abs(y);
+      if (d < 0.85) out.copy(band); else if (Math.abs(Math.abs(y) - 1.35) < 0.22) out.copy(gold);
+    } });
+    const brim: THREE.Vector3[][] = [];
+    for (let i = 0; i <= 8; i++) {
+      const b = (i / 8) * TAU * 0.5 - Math.PI / 2, bulge = Math.cos(b), y = Math.sin(b) * 0.027;
+      brim.push(Array.from({ length: N }, (_, k) => { const a = (k / N) * TAU, m = 0.1 + 0.012 * bulge + 0.0028 * Math.cos(a * 24) * bulge; return V(Math.cos(a) * m * 0.955, F + 0.046 + y + 0.014 * Math.sin(a) * -1, Math.sin(a) * m * 1.05 + 0.006); }));
+    }
+    g.loft(brim, MARIGOLD, { closed: true, flip: true });
+    const pom = new THREE.IcosahedronGeometry(0.042, 3), pp = pom.getAttribute('position');
+    for (let i = 0; i < pp.count; i++) { const x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i), m = 0.9 + 0.36 * fbm2(x * 130 + 7, y * 130 + z * 90, 3, 2); pp.setXYZ(i, x * m, y * m, z * m); }
+    pom.computeVertexNormals();
+    g.add(pom, [0, F + 0.182, 0.027], MARIGOLD, { surf: 'fur' });
+  });
+  bodyGeo = mergeGeometries(parts, false)!;
+  for (const g of parts) g.dispose();
+  return bodyGeo;
+}
+
+/** The rucksack: waxed canvas and leather, a blanket roll on top, a tin mug swinging from it. */
+function packGeometry(): THREE.BufferGeometry {
+  const g = new Geo(false, MADE);
+  const sack: THREE.Vector3[][] = [];
+  for (let i = 0; i <= 12; i++) {
+    const u = i / 12, y = mix(0.02, 0.4, u), r = Math.pow(Math.sin(Math.min(1, u * 5 + 0.25) * Math.PI / 2), 0.7) * Math.pow(Math.sin(Math.min(1, (1 - u) * 4 + 0.3) * Math.PI / 2), 0.7);
+    sack.push(Array.from({ length: 22 }, (_, k) => { const a = (k / 22) * TAU, c = Math.cos(a), s = Math.sin(a), e = Math.pow(Math.pow(Math.abs(c), 3.6) + Math.pow(Math.abs(s), 3.6), -1 / 3.6), f = 1 + (fbm2(a * 1.7, u * 6, 31, 2) - 0.5) * 0.13; return new THREE.Vector3(c * e * 0.135 * r * f, y, 0.2 + s * e * 0.072 * r * (s > 0 ? f * 1.12 : 1)); }));
+  }
+  g.loft(sack, CANVAS, { closed: true, flip: true });
+  g.cap(sack[12], CANVAS, { flip: false }); g.cap(sack[0], CANVAS, { flip: true });
+  // flap with two buckled straps, side pockets
+  g.sphere(0.14, [0, 0.36, 0.205], 0x5d5a3c, { seg: 10, scale: [1.0, 0.46, 0.62], surf: 'cloth' });
+  for (const s of [-1, 1]) {
+    g.box([0.02, 0.19, 0.008], [s * 0.062, 0.275, 0.292], STRAP, { rot: [-0.04, 0, 0] });
+    g.box([0.03, 0.024, 0.01], [s * 0.062, 0.215, 0.297], 0xc9a24a, { surf: 'brass' });
+    g.sphere(0.052, [s * 0.142, 0.13, 0.2], 0x5d5a3c, { seg: 8, scale: [0.62, 1.4, 0.95], surf: 'cloth' });
+    // shoulder straps
+    g.tube([[s * 0.085, 0.4, 0.13], [s * 0.1, 0.505, 0.06], [s * 0.112, 0.485, -0.07], [s * 0.118, 0.36, -0.139], [s * 0.135, 0.2, -0.121], [s * 0.176, 0.08, -0.03], [s * 0.15, 0.06, 0.13]], 0.0125, STRAP, { seg: 5, res: 26, scale: [1, 1, 1] });
+  }
+  g.cyl(0.05, 0.05, 0.32, [0, 0.447, 0.2], 0x8d3b32, { rot: [0, 0, Math.PI / 2], seg: 11, surf: 'cloth' });
+  for (const s of [-1, 1]) { g.torus(0.034, 0.007, [s * 0.161, 0.447, 0.2], 0xc9beA6, { rot: [0, Math.PI / 2, 0], seg: 10, tube: 4, surf: 'cloth' }); g.torus(0.0515, 0.0055, [s * 0.085, 0.447, 0.2], STRAP, { rot: [0, Math.PI / 2, 0], seg: 12, tube: 4 }); }
+  g.cyl(0.03, 0.027, 0.05, [0.17, 0.05, 0.255], 0x9fb0b8, { seg: 9, open: true, surf: 'metal' });
+  g.torus(0.017, 0.0035, [0.2, 0.05, 0.255], 0x9fb0b8, { seg: 8, tube: 4, surf: 'metal' });
+  return g.build();
+}
+
 export function createSkater(color: number): SkaterModel {
   const mat = bodyMat();
   const group = new THREE.Group();
   group.name = 'skater';
   const lean = new THREE.Group();   // rolls and pitches the body around the skates
   const yaw = new THREE.Group();    // turns the body on the spot (hockey stop)
-  const hips = new THREE.Group();
-  const torso = new THREE.Group();
-  group.add(lean); lean.add(yaw); yaw.add(hips); hips.add(torso);
+  group.add(lean); lean.add(yaw);
+
+  // ----- the bones -----
+  const bone = Object.fromEntries(BONES.map((n) => { const b = new THREE.Bone(); b.name = n; return [n, b]; })) as Record<BoneName, THREE.Bone>;
+  const { hips, torso, head } = bone;
+  hips.add(torso); torso.add(head); head.position.set(0, NECK_Y + 0.02, 0);
+  const limb = (up: BoneName, low: BoneName, from: THREE.Object3D, x: number, y: number, l: number, end?: BoneName, l2 = 0) => {
+    const upper = bone[up], lower = bone[low];
+    upper.position.set(x, y, 0); lower.position.set(0, -l, 0); from.add(upper); upper.add(lower);
+    if (end) { bone[end].position.set(0, -l2, 0); lower.add(bone[end]); }
+    return { upper, lower, foot: end ? bone[end] : lower };
+  };
+  const mouth = new THREE.Object3D(); mouth.position.set(0, 0.075, -0.115); head.add(mouth);
+  const armL = limb('armUL', 'armLL', torso, -SHOULDER_X, SHOULDER_Y, UPPER), armR = limb('armUR', 'armLR', torso, SHOULDER_X, SHOULDER_Y, UPPER);
+  const legL = limb('legUL', 'legLL', hips, -0.095, 0, THIGH, 'footL', SHIN), legR = limb('legUR', 'legLR', hips, 0.095, 0, THIGH, 'footR', SHIN);
 
   const tinted: { attr: THREE.BufferAttribute; shade: Float32Array }[] = [];
-  const mesh = (g: Geo, parent: THREE.Object3D, m: THREE.Material = mat): THREE.Mesh => {
-    const geo = g.build();
-    const c = geo.getAttribute('color') as THREE.BufferAttribute;
-    const shade = new Float32Array(c.count);
-    let any = false;
-    for (let i = 0; i < c.count; i++) {
-      const r = c.getX(i), gg = c.getY(i), b = c.getZ(i);
-      if (gg === 0 && r === b && r > 0) { shade[i] = r; any = true; }
-    }
-    if (any) tinted.push({ attr: c, shade });
-    const me = new THREE.Mesh(geo, m);
-    parent.add(me);
-    return me;
-  };
-
-  // ----- torso -----
+  const geo = bodyGeometry().clone();
   {
-    const g = new Geo();
-    g.lathe([[0.11, -0.06], [0.15, -0.02], [0.155, 0.12], [0.165, 0.3], [0.185, 0.43], [0.15, 0.5], [0.075, 0.545]], [0, 0, 0], JACKET(0.85), { seg: 10, scale: [1, 1, 0.7] });
-    g.box([0.3, 0.035, 0.215], [0, 0.0, 0], JACKET(0.45));                 // hem
-    g.box([0.022, 0.5, 0.012], [0, 0.24, -0.118], JACKET(0.45));          // zip
-    g.box([0.18, 0.055, 0.012], [0, 0.34, -0.126], JACKET(1));            // chest stripe
-    g.torus(0.085, 0.034, [0, 0.545, 0], MARIGOLD, { rot: [Math.PI / 2, 0, 0], seg: 9, tube: 5 }); // the scarf, wound round the neck
-    g.sphere(0.045, [0.04, 0.53, 0.09], MARIGOLD, { seg: 5 });
-    mesh(g, torso);
+    const c = geo.getAttribute('color') as THREE.BufferAttribute, shade = new Float32Array(c.count);
+    for (let i = 0; i < c.count; i++) { const r = c.getX(i); if (c.getY(i) === 0 && r === c.getZ(i) && r > 0) shade[i] = r; }
+    tinted.push({ attr: c, shade });
   }
-  // ----- head -----
-  const head = new THREE.Group();
-  head.position.set(0, NECK_Y + 0.02, 0);
-  head.scale.setScalar(1.22);
-  torso.add(head);
-  {
-    const g = new Geo();
-    g.cyl(0.045, 0.05, 0.07, [0, 0.0, 0], SKIN, { seg: 6 });
-    g.sphere(0.112, [0, 0.12, 0], SKIN, { seg: 10, scale: [0.94, 1.05, 1] });
-    g.add(new THREE.SphereGeometry(0.122, 10, 5, 0, TAU, 0, Math.PI * 0.52), [0, 0.135, 0.008], CREAM, { rot: [0.18, 0, 0] });
-    g.torus(0.116, 0.026, [0, 0.14, 0.008], MARIGOLD, { rot: [Math.PI / 2 + 0.18, 0, 0], seg: 10, tube: 5 });
-    g.sphere(0.045, [0, 0.265, 0.03], MARIGOLD, { seg: 6 });
-    for (const s of [-1, 1]) g.sphere(0.014, [s * 0.04, 0.115, -0.104], 0x1c1a1a, { seg: 5 });
-    g.sphere(0.016, [0, 0.085, -0.11], 0xdcae8c, { seg: 4 });
-    mesh(g, head);
-  }
-  // ----- arms -----
-  const makeArm = (side: number) => {
-    const upper = new THREE.Group(), lower = new THREE.Group();
-    upper.position.set(side * SHOULDER_X, SHOULDER_Y, 0);
-    lower.position.set(0, -UPPER, 0);
-    torso.add(upper); upper.add(lower);
-    const gu = new Geo();
-    gu.sphere(0.072, [0, 0, 0], JACKET(0.85), { seg: 7 });
-    gu.capsule(0.056, UPPER - 0.08, [0, -UPPER / 2, 0], JACKET(0.85), { seg: 7 });
-    mesh(gu, upper);
-    const gl = new Geo();
-    gl.capsule(0.05, FORE - 0.1, [0, -FORE / 2 + 0.01, 0], JACKET(0.78), { seg: 7 });
-    gl.cyl(0.055, 0.055, 0.035, [0, -FORE + 0.045, 0], JACKET(0.45), { seg: 7 });
-    gl.sphere(0.06, [0, -FORE - 0.03, 0], CREAM, { seg: 7, scale: [0.9, 1.15, 1] });
-    gl.sphere(0.026, [side * -0.05, -FORE - 0.01, -0.02], CREAM, { seg: 5 });
-    mesh(gl, lower);
-    return { upper, lower };
-  };
-  const armL = makeArm(-1), armR = makeArm(1);
-  // ----- legs -----
-  const makeLeg = (side: number) => {
-    const upper = new THREE.Group(), lower = new THREE.Group(), foot = new THREE.Group();
-    upper.position.set(side * 0.095, 0, 0);
-    lower.position.set(0, -THIGH, 0);
-    foot.position.set(0, -SHIN, 0);
-    hips.add(upper); upper.add(lower); lower.add(foot);
-    const gu = new Geo();
-    gu.capsule(0.092, THIGH - 0.12, [0, -THIGH / 2 + 0.01, 0], TROUSERS, { seg: 8 });
-    mesh(gu, upper);
-    const gl = new Geo();
-    gl.sphere(0.082, [0, 0, 0], TROUSERS, { seg: 7 });
-    gl.capsule(0.072, SHIN - 0.14, [0, -SHIN / 2 + 0.02, 0], TROUSERS, { seg: 8 });
-    mesh(gl, lower);
-    const gf = new Geo();
-    gf.cyl(0.078, 0.07, 0.13, [0, 0.055, 0], BOOT, { seg: 7 });
-    gf.box([0.125, 0.095, 0.22], [0, -0.012, -0.04], BOOT);
-    gf.sphere(0.064, [0, -0.012, -0.15], BOOT, { seg: 6, scale: [1, 0.8, 1.1] });
-    gf.box([0.07, 0.014, 0.012], [0, 0.03, -0.1], CREAM);
-    gf.box([0.07, 0.014, 0.012], [0, 0.0, -0.125], CREAM);
-    gf.box([0.03, 0.03, 0.05], [0, -0.065, -0.12], STEEL);
-    gf.box([0.03, 0.03, 0.05], [0, -0.065, 0.03], STEEL);
-    gf.shape([[-0.2, 0.012], [0.15, 0.012], [0.17, 0], [0.15, -0.018], [-0.2, -0.018], [-0.235, 0.0]], 0.01, [0, -0.082, -0.03], BLADE, { rot: [0, Math.PI / 2, 0] });
-    mesh(gf, foot);
-    return { upper, lower, foot };
-  };
-  const legL = makeLeg(-1), legR = makeLeg(1);
-  {
-    const g = new Geo();
-    g.sphere(0.135, [0, 0.0, 0], TROUSERS, { seg: 8, scale: [1.18, 0.8, 0.82] });
-    mesh(g, hips);
-  }
+  const body = new THREE.SkinnedMesh(geo, mat);
+  body.name = 'skater-body';
+  body.frustumCulled = false;
+  body.add(hips);
+  yaw.add(body);
+  body.updateMatrixWorld(true);
+  body.bind(new THREE.Skeleton(BONES.map((n) => bone[n])), new THREE.Matrix4());
+  const pack = new THREE.Mesh(packGeometry(), mat);
+  torso.add(pack);
 
   // ----- scarf: a ribbon whose points are laid out behind the neck every frame -----
   const SCARF_N = 7;
@@ -291,6 +496,9 @@ export function createSkater(color: number): SkaterModel {
     scarfGeo.setAttribute('position', new THREE.BufferAttribute(scarfPos, 3));
     scarfGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     scarfGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(SCARF_N * 2 * 3), 3));
+    const su = new Float32Array(SCARF_N * 2 * 4);
+    for (let i = 0; i < SCARF_N; i++) for (let k = 0; k < 2; k++) su.set([k * 0.15, i * 0.135, 0, SURF.knit + 0.3], (i * 2 + k) * 4);
+    scarfGeo.setAttribute('aSurf', new THREE.BufferAttribute(su, 4));
     scarfGeo.setIndex(idx);
   }
   const scarf = new THREE.Mesh(scarfGeo, scarfMat());
@@ -303,7 +511,7 @@ export function createSkater(color: number): SkaterModel {
   const toolTip = new THREE.Object3D();
   const toolMat = stdMat({ roughness: 0.5, metalness: 0.25 });
   const tools = TOOL_DEFS.map((def) => {
-    const g = new Geo(); def.build(g);
+    const g = new Geo(false, MADE); def.build(g);
     const m = new THREE.Mesh(g.build(), toolMat);
     m.visible = false;
     toolHolder.add(m);
@@ -311,7 +519,7 @@ export function createSkater(color: number): SkaterModel {
   });
   // the hot-water tank, worn on the back with the drill
   const tank = (() => {
-    const g = new Geo();
+    const g = new Geo(false, MADE);
     g.cyl(0.11, 0.11, 0.36, [0, 0.26, 0.17], 0xb5482c, { seg: 9 });
     g.sphere(0.11, [0, 0.44, 0.17], 0xb5482c, { seg: 8, scale: [1, 0.5, 1] });
     g.cyl(0.03, 0.03, 0.06, [0, 0.52, 0.17], IRON, { seg: 6 });
@@ -338,7 +546,7 @@ export function createSkater(color: number): SkaterModel {
   const setTool = (i: number) => {
     tool = Math.max(0, Math.min(TOOL_DEFS.length - 1, Math.round(i) || 0));
     tools.forEach((m, k) => (m.visible = k === tool));
-    tank.visible = tool === 4;
+    tank.visible = tool === 4; pack.visible = tool !== 4;
     tools[tool].add(toolTip);
     toolTip.position.set(...TOOL_DEFS[tool].tip);
     placeTool(toolActive);
@@ -531,7 +739,7 @@ export function createSkater(color: number): SkaterModel {
     }
 
     // --- the scarf streams behind ---
-    gripW.set(0, NECK_Y, 0.09).applyQuaternion(torsoQ).add(hips.position);
+    gripW.set(0.06, NECK_Y + 0.02, 0.1).applyQuaternion(torsoQ).add(hips.position);
     const fly = clamp01(p.speed / 9);
     const kk = k(16);
     scarfPts[0].copy(gripW);
@@ -543,6 +751,9 @@ export function createSkater(color: number): SkaterModel {
         0.12 + fly * 1.1,
       ).normalize().multiplyScalar(0.135).add(scarfPts[i - 1]);
       if (tgt.y < 0.06) tgt.y = 0.06;
+      // hanging down it lies on the coat beside the rucksack, not inside them
+      const still = 1 - fly;
+      tgt.x += (0.17 - tgt.x) * still * 0.5; tgt.z = Math.max(tgt.z, gripW.z + (0.05 + 0.03 * i) * still);
       scarfPts[i].lerp(tgt, Math.min(1, kk * (1.2 - i * 0.08)));
     }
     for (let i = 0; i < SCARF_N; i++) {
@@ -556,5 +767,5 @@ export function createSkater(color: number): SkaterModel {
   };
 
   update(0, { t: 0, speed: 0, lean: 0, stride: 0, airborne: false, y: 0, spin: 0, cutting: false, cutProgress: 0, drifting: false, braking: false, tool: 0 });
-  return { group, toolTip, update, setTool, setColor };
+  return { group, toolTip, mouth, update, setTool, setColor };
 }

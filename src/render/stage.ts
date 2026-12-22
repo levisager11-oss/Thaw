@@ -9,6 +9,8 @@ import { GRID, SNOW_N, WORLD, type Quality } from '../core/config';
 import type { LakeId } from '../core/lakes';
 import { CUT_SOLID, type World } from '../core/world';
 import { createIceMaterial, createIceMesh, makeIceUniforms, MAX_LAMPS, MAX_SHADOWS, MAX_SPRINGS, type IceQuality, type IceUniforms } from './ice';
+import { setSurfaceQuality, world as air } from './surface';
+import { setLandQuality } from './models/land';
 import { applyDaylight, computeDaylight, createSkyDome, makeDaylight, makeSkyUniforms, type Daylight, type SkyUniforms } from './sky';
 import type { TexKind } from './texgen';
 import type { TexPixels } from './texwork';
@@ -16,21 +18,26 @@ import { makeTexture, setPixels } from './textures';
 import { Trails, TRAIL_SIZE } from './trails';
 import { createUnderMaterial, LAYER_REFLECT, LAYER_UNDER, makeUnderUniforms, type UnderUniforms } from './under';
 
-interface Tier extends IceQuality { pixelRatio: number; maxPixels: number; bloom: boolean; msaa: number; reflScale: number; underScale: number; trail: number; cracks: number }
+interface Tier extends IceQuality { banks: boolean; pixelRatio: number; maxPixels: number; bloom: boolean; msaa: number; reflScale: number; underScale: number; trail: number; cracks: number }
 /** The size of the crack texture a quality starts with (it stays when the quality changes). */
 export function cracksSize(q: Quality): number { return TIERS[q].cracks; }
 const TIERS: Record<Quality, Tier> = {
-  low: { pixelRatio: 1, maxPixels: 1280 * 720, crackSteps: 2, bubbleSteps: 2, auroraSteps: 4, reflection: false, caustics: false, bloom: false, msaa: 0, reflScale: 0, underScale: 0.5, trail: 512, cracks: 512 },
-  medium: { pixelRatio: 1.5, maxPixels: 1920 * 1080, crackSteps: 4, bubbleSteps: 3, auroraSteps: 6, reflection: true, caustics: true, bloom: true, msaa: 2, reflScale: 0.4, underScale: 0.5, trail: 1024, cracks: 1024 },
-  high: { pixelRatio: 2, maxPixels: 2560 * 1440, crackSteps: 6, bubbleSteps: 5, auroraSteps: 10, reflection: true, caustics: true, bloom: true, msaa: 4, reflScale: 0.5, underScale: 0.75, trail: 2048, cracks: 1024 },
+  low: { pixelRatio: 1, maxPixels: 1280 * 720, crackSteps: 2, bubbleSteps: 2, auroraSteps: 4, reflection: false, caustics: false, shadow: 0, relief: false, banks: false, bloom: false, msaa: 0, reflScale: 0, underScale: 0.5, trail: 512, cracks: 512 },
+  medium: { pixelRatio: 1.5, maxPixels: 1920 * 1080, crackSteps: 4, bubbleSteps: 3, auroraSteps: 8, reflection: true, caustics: true, shadow: 1024, relief: true, banks: true, bloom: true, msaa: 2, reflScale: 0.4, underScale: 0.5, trail: 1024, cracks: 1024 },
+  high: { pixelRatio: 2, maxPixels: 2560 * 1440, crackSteps: 6, bubbleSteps: 5, auroraSteps: 14, reflection: true, caustics: true, shadow: 2048, relief: true, banks: true, bloom: true, msaa: 4, reflScale: 0.5, underScale: 0.75, trail: 2048, cracks: 1024 },
 };
 
 /** How each lake's ice looks: a tint, how clear it is (added to its depth), salt, and the haze over it. */
-const LOOKS: Record<LakeId, { tint: [number, number, number]; clear: number; salt: number; fog: number }> = {
-  home: { tint: [1, 1, 1], clear: 0, salt: 0, fog: 0.00045 },
-  tarn: { tint: [0.5, 1.05, 1.7], clear: 0.2, salt: 0, fog: 0.00033 },   // clear blue mountain ice, clear air
-  bay: { tint: [1.12, 1.1, 1.03], clear: -0.3, salt: 1, fog: 0.0006 },   // milky sea ice, sea smoke
+const LOOKS: Record<LakeId, { tint: [number, number, number]; clear: number; salt: number; fog: number; mist: number }> = {
+  home: { tint: [0.82, 0.95, 1.0], clear: 0.12, salt: 0, fog: 0.00036, mist: 0.00042 },
+  tarn: { tint: [0.5, 1.0, 1.6], clear: 0.25, salt: 0, fog: 0.0003, mist: 0.0003 },   // clear blue mountain ice, clear air
+  bay: { tint: [1.0, 1.06, 1.03], clear: -0.25, salt: 1, fog: 0.00042, mist: 0.0009 },   // milky sea ice, sea smoke
 };
+const LAND_MAP = 2048;
+/** How far round the skater the forest, the cabin and the masts throw their long shadows, metres. */
+const LAND_R = 320;
+/** How far round the skater things throw a sharp shadow, metres. */
+const NEAR = 24;
 
 const GRADE_SHADER = {
   uniforms: { tDiffuse: { value: null }, uExposure: { value: 0.62 }, uTime: { value: 0 }, uVignette: { value: 0.32 }, uWarm: { value: 0 }, uFade: { value: 0 }, uGrain: { value: 0.022 } },
@@ -105,6 +112,9 @@ export class Stage {
   private shadowN = 0; private lampN = 0;
   private envTimer = 0; private pmrem: THREE.PMREMGenerator; private envScene = new THREE.Scene(); private envRT: THREE.WebGLRenderTarget | null = null;
   private envDome: THREE.Mesh;
+  private landRT: THREE.WebGLRenderTarget | null = null; private landCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 3000);
+  private landMat = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide }); private landScene = new THREE.Scene(); private landPairs: { from: THREE.Object3D; to: THREE.Mesh }[] = []; private landX = 0; private landZ = 0; private landDirty = true; private landSun = new THREE.Vector3(0, -1, 0); private landT = 0;
+  private focus = new THREE.Vector3();
   private tmpV = new THREE.Vector3(); private tmpT = new THREE.Vector3();
 
   /**
@@ -119,6 +129,15 @@ export class Stage {
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // the grade pass does the conversion
     this.renderer.toneMapping = THREE.NoToneMapping;
     this.renderer.autoClear = true;
+    this.renderer.shadowMap.enabled = this.tier.shadow > 0;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.sun.castShadow = this.tier.shadow > 0;
+    this.sun.shadow.mapSize.setScalar(this.tier.shadow || 1024);
+    const sc = this.sun.shadow.camera;
+    sc.left = sc.bottom = -NEAR; sc.right = sc.top = NEAR; sc.near = 1; sc.far = 160;
+    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03; this.sun.shadow.radius = 1.6;
+    setSurfaceQuality(this.tier.relief); setLandQuality(this.tier.relief, this.tier.shadow);
     const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
     const px = (k: TexKind) => (pixels === undefined ? undefined : pixels ? pixels[k] : null);
@@ -126,6 +145,7 @@ export class Stage {
     this.cracks = makeTexture('cracks', aniso, this.tier.cracks, px('cracks'));
     this.bubbles = makeTexture('bubbles', aniso, undefined, px('bubbles'));
     this.floes = makeTexture('floes', aniso, undefined, px('floes'));
+    air.uNoise.value = this.noise;
     this.sky = makeSkyUniforms(this.noise);
     this.ice = makeIceUniforms(this.sky);
     this.under = makeUnderUniforms();
@@ -147,7 +167,7 @@ export class Stage {
     this.ice.uCracks.value = this.cracks; this.ice.uBubbles.value = this.bubbles; this.ice.uFloes.value = this.floes;
     this.under.uDepth.value = this.depthTex;
 
-    this.skyDome = createSkyDome(this.sky, this.tier.auroraSteps);
+    this.skyDome = createSkyDome(this.sky, this.tier.auroraSteps, this.tier.banks);
     this.scene.add(this.skyDome);
     this.iceMesh = createIceMesh(createIceMaterial(this.ice, this.tier));
     this.iceMesh.renderOrder = -10;
@@ -163,7 +183,7 @@ export class Stage {
 
     // a small picture of the sky for shiny things (the cut ice blocks)
     this.pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envDome = createSkyDome(this.sky, 4);
+    this.envDome = createSkyDome(this.sky, 4, false);
     (this.envDome.material as THREE.ShaderMaterial).depthTest = false;
     this.envScene.add(this.envDome);
 
@@ -210,14 +230,17 @@ export class Stage {
     this.ice.uLook.value.set(look.tint[0], look.tint[1], look.tint[2], look.clear);
     this.under.uLook.value.copy(this.ice.uLook.value);
     this.ice.uSalt.value = look.salt;
-    this.ice.uFogDensity.value = look.fog;
+    air.uAirDensity.value = look.fog; this.mist = look.mist;
     if (this.scene.fog) (this.scene.fog as THREE.FogExp2).density = look.fog;
+    this.landDirty = true;
     for (let k = 0; k < MAX_SPRINGS; k++) {
       const sp = world.springs[k];
       this.ice.uSprings.value[k].set(sp?.x ?? 0, sp?.z ?? 0, sp?.r ?? 0, 0);
     }
     this.ice.uLeadW.value.set(0, 0, 0, 0);
   }
+
+  private mist = 0;
 
   private buildPost(): void {
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: this.tier.msaa, depthBuffer: true });
@@ -240,7 +263,15 @@ export class Stage {
     (this.iceMesh.material as THREE.Material).dispose();
     this.iceMesh.material = createIceMaterial(this.ice, this.tier);
     (this.skyDome.material as THREE.ShaderMaterial).defines.AURORA_STEPS = this.tier.auroraSteps;
+    if (this.tier.banks) (this.skyDome.material as THREE.ShaderMaterial).defines.CLOUD_BANKS = 1;
+    else delete (this.skyDome.material as THREE.ShaderMaterial).defines.CLOUD_BANKS;
     (this.skyDome.material as THREE.ShaderMaterial).needsUpdate = true;
+    this.renderer.shadowMap.enabled = this.tier.shadow > 0;
+    this.sun.castShadow = this.tier.shadow > 0;
+    this.sun.shadow.mapSize.setScalar(this.tier.shadow || 1024);
+    this.sun.shadow.map?.dispose(); this.sun.shadow.map = null;
+    setSurfaceQuality(this.tier.relief); setLandQuality(this.tier.relief, this.tier.shadow);
+    this.landDirty = true;
     this.composer.dispose();
     this.buildPost();
     this.resize();
@@ -287,10 +318,16 @@ export class Stage {
     const d = computeDaylight(this.daylight, time, spring);
     applyDaylight(this.sky, d);
     this.ice.uKeyDir.value.copy(d.keyDir); this.ice.uKeyColor.value.copy(d.keyColor);
-    this.ice.uAmbSky.value.copy(d.ambientSky); this.ice.uFogColor.value.copy(d.fog);
+    this.ice.uAmbSky.value.copy(d.ambientSky); 
+    air.uAirSun.value.copy(d.keyDir); air.uAirLow.value.copy(d.fog); air.uKeyLight.value.copy(d.keyColor);
+    air.uAmbSky.value.copy(d.ambientSky); air.uAmbGround.value.copy(d.ambientGround);
+    air.uAirGlow.value.copy(d.sunColor).multiplyScalar(d.day * 0.55).add(this.tmpC.copy(d.moonColor).multiplyScalar(0.04 * d.night));
+    air.uWinter.value = 1 - spring; air.uAirCloud.value = this.sky.uCloud.value * (0.25 + 0.75 * d.day);
+    // mist lies on the lake at dawn and through the night, and thins out by noon
+    air.uAirMist.value = this.mist * (0.5 + 1.1 * (1 - THREE.MathUtils.smoothstep(d.sunDir.y, 0.05, 0.42))) * (1 - 0.7 * spring);
     this.ice.uDay.value = d.day; this.ice.uSpring.value = spring;
-    this.sun.color.copy(d.keyColor); this.sun.intensity = 1.0;
-    this.hemi.color.copy(d.ambientSky).multiplyScalar(1.5); this.hemi.groundColor.copy(d.ambientGround).multiplyScalar(1.5); this.hemi.intensity = 1;
+    this.sun.color.copy(d.keyColor); this.sun.intensity = Math.PI * 0.92;
+    this.hemi.color.copy(d.ambientSky); this.hemi.groundColor.copy(d.ambientGround); this.hemi.intensity = Math.PI * 0.62;
     (this.scene.fog as THREE.FogExp2).color.copy(d.fog);
     this.under.uKeyDir.value.copy(d.keyDir);
     this.under.uLin.value.copy(d.keyColor).multiplyScalar(0.3 + 0.7 * d.keyDir.y).add(this.tmpC.copy(d.ambientSky).multiplyScalar(1.15));
@@ -302,7 +339,7 @@ export class Stage {
 
   update(dt: number, focusX: number, focusZ: number): void {
     this.time += dt;
-    this.sky.uTime.value = this.time; this.under.uTime.value = this.time;
+    this.sky.uTime.value = this.time; air.uAirTime.value = this.time; this.under.uTime.value = this.time;
     this.grade.uniforms.uTime.value = this.time;
     const w = this.world;
     if (w.snowDirty) { this.snowTex.needsUpdate = true; w.snowDirty = false; }
@@ -315,8 +352,14 @@ export class Stage {
     this.ice.uTrail.value = this.trails.texture;
     this.ice.uTrailRect.value.set(this.trails.centre.x, this.trails.centre.y, TRAIL_SIZE);
     // the sun follows the camera so its light direction is all that matters
-    this.sun.position.copy(this.camera.position).addScaledVector(this.daylight.keyDir, 200);
-    this.sun.target.position.copy(this.camera.position);
+    // (its sharp shadows are drawn round the skater, a little towards where the camera looks)
+    this.camera.getWorldDirection(this.tmpV); this.tmpV.y = 0;
+    this.focus.set(focusX, 0, focusZ).addScaledVector(this.tmpV, NEAR * 0.35);
+    const step = (NEAR * 2) / (this.tier.shadow || 1024) * 8;
+    this.focus.x = Math.round(this.focus.x / step) * step; this.focus.z = Math.round(this.focus.z / step) * step;
+    this.sun.position.copy(this.focus).addScaledVector(this.daylight.keyDir, 80);
+    this.sun.target.position.copy(this.focus);
+    this.landT -= dt;
     this.skyDome.position.copy(this.camera.position);
     this.envTimer -= dt;
     if (this.envTimer <= 0) { this.envTimer = 6; this.updateEnv(); }
@@ -338,8 +381,45 @@ export class Stage {
   setFade(white: number): void { this.grade.uniforms.uFade.value = white; }
   setExposure(e: number): void { this.grade.uniforms.uExposure.value = e; }
 
+  /** Draw the long shadows of the forest anew once the sun has moved on. */
+  private updateLand(): void {
+    const on = this.tier.relief && this.daylight.keyColor.r + this.daylight.keyColor.b > 0.02;
+    air.uLandOn.value = on ? 1 : 0;
+    if (!on) return;
+    const el = this.daylight.keyDir.y;
+    const px = this.focus.x, pz = this.focus.z, moved = Math.hypot(px - this.landX, pz - this.landZ);
+    if (!this.landDirty && moved < 50 && (this.landT > 0 || this.landSun.angleTo(this.daylight.keyDir) < 0.0025 + 0.012 * el)) return;
+    this.landT = this.quality === 'high' ? 0.12 : 0.5;
+    this.landDirty = false;
+    if (moved >= 50) { this.landX = px; this.landZ = pz; }
+    this.landSun.copy(this.daylight.keyDir);
+    if (!this.landRT) {
+      const depth = new THREE.DepthTexture(LAND_MAP, LAND_MAP, THREE.UnsignedIntType);
+      depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter;
+      this.landRT = new THREE.WebGLRenderTarget(LAND_MAP, LAND_MAP, { depthTexture: depth, depthBuffer: true });
+      this.landMat.colorWrite = false;
+      air.uLandMap.value = depth;
+    }
+    const c = this.landCam, R = LAND_R;
+    // the ground the light falls on is flat: seen from the low sun it is a narrow band
+    const half = Math.min(R, R * el + 70);
+    c.left = -R; c.right = R; c.top = half; c.bottom = -half; c.near = 10; c.far = R * 2 + 900;
+    this.tmpT.set(this.landX, 0, this.landZ);
+    c.position.copy(this.landSun).multiplyScalar(R + 450).add(this.tmpT); c.up.set(0, 1, 0); c.lookAt(this.tmpT);
+    c.updateProjectionMatrix(); c.updateMatrixWorld();
+    air.uLandM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+    for (const { from, to } of this.landPairs) { from.updateWorldMatrix(true, false); to.matrixWorld.copy(from.matrixWorld); to.visible = from.visible; }
+    const r = this.renderer;
+    r.setRenderTarget(this.landRT); r.clear(); r.render(this.landScene, c);
+    r.setRenderTarget(null);
+  }
+
   render(): void {
     const r = this.renderer, cam = this.camera;
+    this.updateLand();
+    const near = this.tier.shadow > 0 ? this.sun.shadow.map : null;
+    air.uNearOn.value = near ? 1 : 0;
+    if (near) { air.uNearMap.value = near.depthTexture; air.uNearM.value = this.sun.shadow.matrix; }
     // 1. what is under the ice
     cam.layers.set(LAYER_UNDER);
     this.scene.overrideMaterial = this.underMat;
@@ -375,6 +455,7 @@ export class Stage {
     r.setRenderTarget(null);
     // 3. the world
     cam.layers.set(0);
+    r.shadowMap.needsUpdate = this.tier.shadow > 0;
     this.composer.render();
     this.shadowN = 0; this.lampN = 0;
     for (const s of this.ice.uShadows.value) s.z = 0;
@@ -383,11 +464,27 @@ export class Stage {
 
   /** Mark an object (and its children) to mirror in the ice. */
   reflect(o: THREE.Object3D): void { o.traverse((c) => c.layers.enable(LAYER_REFLECT)); }
+  /** Mark an object to throw (and catch) a sharp shadow when it is close to the skater. */
+  cast(o: THREE.Object3D): void { o.traverse((c) => { const m = c as THREE.Mesh; if (m.isMesh) { m.castShadow = !(m.material as THREE.Material).transparent; m.receiveShadow = true; } }); }
+  /** What throws a long shadow over the land and the ice: `o`'s meshes, or (own = true) an object made for nothing else. */
+  castFar(o: THREE.Object3D, own = false): void {
+    this.landDirty = true;
+    if (own) { this.landScene.add(o); return; }
+    o.traverse((c) => {
+      const m = c as THREE.Mesh;
+      if (!m.isMesh || (m as any).isInstancedMesh) return;
+      const to = new THREE.Mesh(m.geometry, this.landMat);
+      to.matrixAutoUpdate = to.matrixWorldAutoUpdate = false; to.frustumCulled = false;
+      this.landScene.add(to); this.landPairs.push({ from: m, to });
+    });
+  }
+  /** Another lake: nothing throws a shadow yet. */
+  clearFar(): void { this.landScene.clear(); this.landPairs = []; this.landDirty = true; }
   /** Mark an object to be seen under the ice as well. */
   submerge(o: THREE.Object3D): void { o.traverse((c) => c.layers.enable(LAYER_UNDER)); }
 
   dispose(): void {
     this.trails.dispose(); this.composer.dispose(); this.underRT.dispose(); this.reflRT?.dispose();
-    this.envRT?.dispose(); this.pmrem.dispose(); this.renderer.dispose();
+    this.landRT?.dispose(); this.envRT?.dispose(); this.pmrem.dispose(); this.renderer.dispose();
   }
 }

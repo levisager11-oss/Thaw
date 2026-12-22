@@ -14,8 +14,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource/barlow": "^5.3.1",
-    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/josefin-sans": "^5.3.1",
+    "@fontsource/jost": "^5.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

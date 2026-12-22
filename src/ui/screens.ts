@@ -3,6 +3,7 @@ import { INTRO, STORY } from '../core/story';
 import type { Ctx } from './ctx';
 import { button, h, icon, toggle } from './dom';
 import { cleanCode, fmt, fmtTime, netErrorText } from './format';
+import { pic } from './pics';
 
 const LINE_S = 2.5;   // seconds between intro lines
 const FIRST_S = 1.4;
@@ -11,11 +12,8 @@ export function createIntro(ctx: Ctx) {
   const { game } = ctx;
   const st = game.state;
 
-  // T is frozen solid, W has melted and is growing: the title already tells the story
-  const title = h('h1', 'title');
-  const sprout = h('span', 'sprout');
-  sprout.innerHTML = '<svg viewBox="0 0 40 52"><path class="sp-stem" d="M20 52C20 40 20 32 20 22"/><path class="sp-leaf a" d="M20 30C8 32 3 22 5 10 17 10 22 18 20 30Z"/><path class="sp-leaf b" d="M20 22C21 10 29 3 38 4 38 15 31 23 20 22Z"/></svg>';
-  [...'THAW'].forEach((ch, i) => title.append(h('span', 'tl tl' + i, ch, i === 0 ? h('i', 'icicles') : null, i === 3 ? sprout : null, i === 3 ? h('i', 'drip') : null)));
+  // the letters are cut from the lake: T is frozen solid, W has thawed and is in flower
+  const title = h('h1', 'title', pic('title'));
   title.setAttribute('aria-label', 'Thaw');
   const lines = INTRO.map((t, i) => h('p', 'intro-line' + (i === INTRO.length - 1 ? ' last' : ''), h('span', null, t)));
   const startLabel = h('span', null, 'Start skating');
@@ -36,7 +34,7 @@ export function createIntro(ctx: Ctx) {
   const error = h('p', 'error gone');
   const actions = h('div', 'intro-actions', start, h('div', 'btn-row', joinBtn, settings), joinRow, error);
   const hint = h('div', 'intro-hint', 'Tap or press a key');
-  const el = h('div', 'intro', h('div', 'intro-inner', title, h('div', 'intro-lines', ...lines), actions), hint);
+  const el = h('div', 'intro', h('div', 'intro-inner', title, h('div', 'intro-low', h('div', 'intro-lines', ...lines), actions)), hint);
 
   let t = 0, shown = -1, ready = false, busy = false, hasSave = false;
 
@@ -109,10 +107,10 @@ export function createFinale(ctx: Ctx) {
     story.replaceChildren(...lines);
   }
   const tap = h('div', 'end-tap', 'Tap or press a key');
-  const stats = h('div', 'end-stats gone');
+  const stats = h('div', 'end-stats paper gone');
   const overlay = h('div', 'ending gone', story, stats, tap);
-  const skipBtn = button('skip gone', ['Skip'], () => skip(), 'Skip');
-  const springBtn = button('icon-btn spring-btn', [icon('menu')], () => { ctx.sound('click'); ctx.open('menu', 'main'); }, 'Menu');
+  const skipBtn = button('skip felt gone', ['Skip'], () => skip(), 'Skip');
+  const springBtn = button('icon-btn felt spring-btn', [icon('menu')], () => { ctx.sound('click'); ctx.open('menu', 'main'); }, 'Menu');
   const el = h('div', 'finale', overlay, skipBtn, springBtn);
 
   let stage = -1, line = -1, lineT = 0, inStory = false, inStats = false;

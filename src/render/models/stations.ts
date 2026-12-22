@@ -12,7 +12,7 @@ export interface StationModel {
 
 const IRON = 0x2b2e33, STEEL = 0xaab4bb, WOOD = 0x8e6238, WOOD_D = 0x6b4627, CANVAS = 0xe9dfc6, RED = 0xb3362c, ORANGE = 0xe8642a, SNOW = 0xf4f8fb;
 let shared: THREE.MeshStandardMaterial | null = null;
-const mat = () => (shared ??= stdMat({ roughness: 0.8 }));
+const mat = () => (shared ??= stdMat({ roughness: 0.8 }, 0.6));
 const glowMaterial = (color: number, intensity: number) => new THREE.MeshStandardMaterial({ color: 0x1a0d05, emissive: color, emissiveIntensity: intensity, roughness: 0.5 });
 const ease = (x: number) => x * x * (3 - 2 * x);
 
@@ -20,17 +20,28 @@ const ease = (x: number) => x * x * (3 - 2 * x);
 function createWorker(jacket: number) {
   const group = new THREE.Group();
   const body = new Geo();
-  body.lathe([[0.13, 0], [0.16, 0.12], [0.17, 0.34], [0.12, 0.46], [0.06, 0.5]], [0, 0.48, 0], jacket, { seg: 7, scale: [1, 1, 0.8] });
-  body.sphere(0.12, [0, 1.1, 0], 0xe9c6a2, { seg: 7 });
-  body.add(new THREE.SphereGeometry(0.13, 7, 4, 0, Math.PI * 2, 0, Math.PI * 0.55), [0, 1.12, 0.01], 0xf3ecdc);
-  body.sphere(0.045, [0, 1.26, 0.02], jacket, { seg: 5 });
-  body.torus(0.085, 0.03, [0, 0.98, 0], 0xf29a1f, { rot: [Math.PI / 2, 0, 0], seg: 7, tube: 4 });
+  // a padded jacket, belted, its hem turned up; a scarf, a knitted hat, a beard on one in two
+  const coat: [number, number][] = [[0.0, 0.0], [0.165, 0.0]];
+  for (let i = 0; i <= 24; i++) { const u = i / 24, y = u * 0.46; coat.push([(0.165 + 0.012 * Math.sin(u * 3) - 0.055 * u * u * u) * (1 - 0.07 * Math.exp(-(((y - 0.14) / 0.02) ** 2))) + Math.pow(Math.abs(Math.sin(u * Math.PI * 5)), 0.6) * 0.009, y]); }
+  coat.push([0.06, 0.5]);
+  body.lathe(coat, [0, 0.48, 0], jacket, { seg: 12, scale: [1, 1, 0.8], surf: 'cloth' });
+  body.torus(0.158, 0.014, [0, 0.62, 0], 0x3b2c22, { rot: [Math.PI / 2, 0, 0], seg: 12, tube: 4, scale: [1, 0.8, 1] });
+  body.sphere(0.12, [0, 1.1, 0], 0xe9c6a2, { seg: 10, scale: [0.92, 1.05, 0.98] });
+  body.sphere(0.024, [0, 1.09, -0.118], 0xdc9a80, { seg: 6, surf: 'skin' });
+  for (const s of [-1, 1]) body.sphere(0.013, [s * 0.042, 1.115, -0.107], 0x14171a, { seg: 5, surf: 'glass' });
+  if (jacket === 0xc9523c) body.sphere(0.1, [0, 1.045, -0.035], 0x6b4126, { seg: 9, scale: [0.92, 0.72, 0.95], surf: 'fur' });
+  body.add(new THREE.SphereGeometry(0.13, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), [0, 1.12, 0.01], 0xf3ecdc);
+  body.torus(0.126, 0.02, [0, 1.13, 0.01], jacket, { rot: [Math.PI / 2 + 0.05, 0, 0], seg: 14, tube: 5, surf: 'knit' });
+  body.sphere(0.045, [0, 1.27, 0.02], jacket, { seg: 7, surf: 'fur' });
+  body.torus(0.085, 0.034, [0, 0.985, 0], 0xf29a1f, { rot: [Math.PI / 2, 0, 0], seg: 11, tube: 5 });
   const torso = new THREE.Mesh(body.build(), mat());
   group.add(torso);
   const legs = [-1, 1].map((s) => {
     const g = new Geo();
-    g.capsule(0.065, 0.3, [0, -0.2, 0], 0x232c38, { seg: 6 });
-    g.box([0.1, 0.08, 0.2], [0, -0.44, -0.04], 0x3b2c22);
+    g.capsule(0.068, 0.26, [0, -0.18, 0], 0x232c38, { seg: 8 });
+    g.cyl(0.062, 0.056, 0.12, [0, -0.36, 0.005], 0x3b2c22, { seg: 7 }); g.torus(0.06, 0.013, [0, -0.3, 0.005], 0xb59a78, { rot: [Math.PI / 2, 0, 0], seg: 9, tube: 4, surf: 'fur' });
+    g.capsule(0.05, 0.1, [0, -0.43, -0.045], 0x3b2c22, { rot: [Math.PI / 2, 0, 0], seg: 7, scale: [1, 1, 0.85] });
+    g.box([0.1, 0.02, 0.21], [0, -0.475, -0.045], 0x1b1d20);
     const m = new THREE.Mesh(g.build(), mat());
     m.position.set(s * 0.08, 0.5, 0);
     group.add(m);
@@ -38,8 +49,9 @@ function createWorker(jacket: number) {
   });
   const ag = new Geo();
   for (const s of [-1, 1]) {
-    ag.rod([s * 0.17, 0, 0], [s * 0.07, -0.2, -0.26], 0.05, jacket, { seg: 5 });
-    ag.sphere(0.055, [s * 0.07, -0.2, -0.26], 0xf3ecdc, { seg: 5 });
+    ag.rod([s * 0.17, 0, 0], [s * 0.07, -0.2, -0.26], 0.052, jacket, { seg: 7, surf: 'cloth' });
+    ag.sphere(0.056, [s * 0.17, 0, 0], jacket, { seg: 7, surf: 'cloth' });
+    ag.sphere(0.055, [s * 0.07, -0.2, -0.26], 0xf3ecdc, { seg: 7 });
   }
   const arms = new THREE.Mesh(ag.build(), mat());
   arms.position.set(0, 0.9, 0);

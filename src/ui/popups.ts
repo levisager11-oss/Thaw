@@ -2,9 +2,10 @@
 import { FIND_BY_ID, STATIONS, TOOLS } from '../core/config';
 import { orderName } from '../core/orders';
 import type { Ctx } from './ctx';
-import { coinToken, crystal, h, icon } from './dom';
+import { coinToken, h, icon } from './dom';
 import { fmt } from './format';
 import type { IconName } from './icons';
+import { pic } from './pics';
 
 export function createPopups(ctx: Ctx) {
   const { game } = ctx;
@@ -16,7 +17,7 @@ export function createPopups(ctx: Ctx) {
   const finds = h('div', 'finds');
   const sellTotal = h('span', 'sell-total', '0');
   const sellSub = h('div', 'sell-sub');
-  const sell = h('div', 'sell hidden', h('div', 'sell-label', 'Sold'), h('div', 'sell-row', coinToken(), sellTotal), sellSub);
+  const sell = h('div', 'sell paper hidden', h('div', 'sell-label', 'Sold'), h('div', 'sell-row', coinToken(), sellTotal), sellSub);
   const el = h('div', 'popups', floats, tricks, h('div', 'notes', toasts, finds), sell);
 
   const after = (ms: number, fn: () => void) => window.setTimeout(fn, ms);
@@ -32,7 +33,7 @@ export function createPopups(ctx: Ctx) {
   const TOAST_ICON = { info: 'flake', good: 'check', warn: 'alert' } as const;
   function toast(text: string, kind: 'info' | 'good' | 'warn' = 'info', ico?: IconName): void {
     while (toasts.children.length >= 3) toasts.firstElementChild!.remove();
-    const t = h('div', 'toast ' + kind + (ico === 'star' ? ' starry' : ''), h('span', 'toast-ico', icon(ico ?? TOAST_ICON[kind] ?? 'flake')), h('span', 'toast-text', text));
+    const t = h('div', 'toast paper ' + kind + (ico === 'star' ? ' starry' : ''), h('span', 'toast-ico', icon(ico ?? TOAST_ICON[kind] ?? 'flake')), h('span', 'toast-text', text));
     toasts.append(t);
     after(3200, () => t.classList.add('out'));
     after(3700, () => t.remove());
@@ -84,8 +85,8 @@ export function createPopups(ctx: Ctx) {
     while (finds.children.length >= 3) finds.firstElementChild!.remove();
     const big = def.depth >= 4;
     const d = Math.max(1, Math.min(5, def.depth));
-    const card = h('div', 'find-card' + (big ? ' big' : '') + ' d' + d,
-      crystal(icon('find'), 'find-gem'),
+    const card = h('div', 'find-card paper' + (big ? ' big' : '') + ' d' + d,
+      h('div', 'find-pic', pic('find-' + type)),
       h('div', 'find-body',
         h('div', 'find-kicker', who ? `${who} freed` : wanted ? 'On order' : big ? 'A rare find' : 'Freed from the ice', h('b', null, RARITY[d])),
         h('div', 'find-name', def.name, fresh ? h('i', 'find-new', 'New') : null)),
