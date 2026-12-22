@@ -205,6 +205,24 @@ void main() {
   leadLip *= 1.0 - leadWater;
   float water = max(max(hole && wall < 0.5 ? 1.0 : 0.0, gapWater), leadWater);
 
+  // skate marks
+  vec2 tuv = (P - uTrailRect.xy) / uTrailRect.z + 0.5;
+  vec4 trail = (tuv.x > 0.0 && tuv.x < 1.0 && tuv.y > 0.0 && tuv.y < 1.0) ? texture2D(uTrail, tuv) : vec4(0.0);
+  float edgeFade = smoothstep(0.5, 0.42, max(abs(tuv.x - 0.5), abs(tuv.y - 0.5)));
+  trail *= edgeFade;
+
+  // ---------- how much snow lies here ----------
+  float sn = texture2D(uSnow, wuv).r;
+  float texel = WORLD / 512.0;
+  float snx = texture2D(uSnow, wuv + vec2(texel / WORLD, 0.0)).r;
+  float snz = texture2D(uSnow, wuv + vec2(0.0, texel / WORLD)).r;
+  float melt = clamp(uMelt * 1.4 - floeRnd.x * 0.4, 0.0, 1.0);
+  float sEdge = sn * (1.0 - melt) + (nB.b - 0.5) * 0.34 + (nA.g - 0.5) * 0.22;
+  // under closed snow nothing of the ice is seen: all its layers and the sky in it are left out
+  bool closed = sEdge > 0.57 && trail.r < 0.004 && water <= 0.0 && wall < 0.5;
+  vec3 col = vec3(0.0);
+  float scratch = 0.0;
+  if (!closed) {
   // ---------- inside the ice ----------
   vec3 Vr = refract(V, vec3(0.0, 1.0, 0.0), 0.763);
   vec2 par = Vr.xz / max(-Vr.y, 0.3);
@@ -291,11 +309,6 @@ void main() {
     ice += vec3(0.35, 0.8, 1.0) * frame * (0.5 + 0.35 * sin(uTime * 1.7 + cellI.x * 1.3 + cellI.y * 0.7)) * (0.6 + Lin * 0.2);
   }
 
-  // skate marks
-  vec2 tuv = (P - uTrailRect.xy) / uTrailRect.z + 0.5;
-  vec4 trail = (tuv.x > 0.0 && tuv.x < 1.0 && tuv.y > 0.0 && tuv.y < 1.0) ? texture2D(uTrail, tuv) : vec4(0.0);
-  float edgeFade = smoothstep(0.5, 0.42, max(abs(tuv.x - 0.5), abs(tuv.y - 0.5)));
-  trail *= edgeFade;
   ice = mix(ice, white * 0.75, min(trail.r, 1.0) * 0.55);
 
   // ---------- water and walls ----------
@@ -341,20 +354,17 @@ void main() {
   float ndv = max(dot(-V, N), 0.0);
   float F = 0.028 + 0.972 * pow(1.0 - ndv, 4.3);
   F *= gloss * (1.0 - b0.a * 0.35 * feat);
-  vec3 col = mix(base, refl, F);
+  col = mix(base, refl, F);
   // a wide glint of the low sun or the moon
   float sg = pow(max(dot(R, uKeyDir), 0.0), 90.0);
   col += key * sg * 0.35 * gloss;
 
+  scratch = b0.a;
+  }
+
   // ---------- snow ----------
-  float sn = texture2D(uSnow, wuv).r;
-  float texel = WORLD / 512.0;
-  float snx = texture2D(uSnow, wuv + vec2(texel / WORLD, 0.0)).r;
-  float snz = texture2D(uSnow, wuv + vec2(0.0, texel / WORLD)).r;
-  float melt = clamp(uMelt * 1.4 - floeRnd.x * 0.4, 0.0, 1.0);
-  float sEdge = sn * (1.0 - melt) + (nB.b - 0.5) * 0.34 + (nA.g - 0.5) * 0.22;
   float cover = smoothstep(0.3, 0.56, sEdge);
-  float dustAmt = smoothstep(0.04, 0.34, sEdge) * (0.25 + 0.3 * b0.a);
+  float dustAmt = smoothstep(0.04, 0.34, sEdge) * (0.25 + 0.3 * scratch);
   cover = max(cover, dustAmt * (1.0 - cover));
   cover *= 1.0 - min(trail.r, 1.0) * (1.0 - smoothstep(0.5, 0.95, sEdge)) * 0.9;   // blades cut through thin snow
   cover *= 1.0 - water;
@@ -394,11 +404,14 @@ void main() {
     }
 #endif
     // broad drifts under it all
+#ifdef RELIEF
     vec2 duv = P * 0.021;
     float d0 = nA.g;
     vec2 gd = vec2(textureGrad(uNoise, duv + vec2(0.03, 0.0), dPx * 0.021, dPy * 0.021).g - d0,
                    textureGrad(uNoise, duv + vec2(0.0, 0.03), dPx * 0.021, dPy * 0.021).g - d0) * 2.0;
-    g = (g + gd) / (1.0 + dist * 0.007);
+    g += gd;
+#endif
+    g /= 1.0 + dist * 0.007;
     vec2 bank = vec2(snx - sn, snz - sn);
     g += bank * 3.0;
     vec3 Ns = normalize(vec3(-g.x, 1.0, -g.y));
@@ -435,10 +448,15 @@ void main() {
   if (uDrift.z > 0.01 && wall < 0.5 && water < 0.5) {
     vec2 W = uDrift.xy, Wp = vec2(-W.y, W.x);
     vec2 dq = vec2(dot(P, W), dot(P, Wp)), ddqx = vec2(dot(dPx, W), dot(dPx, Wp)), ddqy = vec2(dot(dPy, W), dot(dPy, Wp));
+#ifdef RELIEF
     float sway = textureGrad(uNoise, dq * vec2(0.012, 0.03) + vec2(-uTime * 0.05, 0.0), ddqx * vec2(0.012, 0.03), ddqy * vec2(0.012, 0.03)).g - 0.5;
     dq.y += sway * 7.0;
     float s1 = textureGrad(uNoise, dq * vec2(0.021, 0.115) + vec2(-uTime * 0.19, 0.0), ddqx * vec2(0.021, 0.115), ddqy * vec2(0.021, 0.115)).r;
     float s2 = textureGrad(uNoise, dq * vec2(0.055, 0.42) + vec2(-uTime * 0.6, 0.31), ddqx * vec2(0.055, 0.42), ddqy * vec2(0.055, 0.42)).b;
+#else
+    dq.y += (nA.b - 0.5) * 7.0;
+    float s1 = textureGrad(uNoise, dq * vec2(0.021, 0.115) + vec2(-uTime * 0.19, 0.0), ddqx * vec2(0.021, 0.115), ddqy * vec2(0.021, 0.115)).r, s2 = 0.52;
+#endif
     float where = smoothstep(0.38, 0.62, nA.r + (uDrift.z - 0.5) * 0.35);
     float blow = smoothstep(0.5, 0.78, s1) * (0.35 + 1.3 * smoothstep(0.35, 0.7, s2)) * where;
     blow = min(blow, 1.0) * uDrift.z * smoothstep(1.5, 9.0, dist);
