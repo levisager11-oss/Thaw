@@ -91,3 +91,24 @@ export function dayPart(t: number): 'day' | 'night' {
   const f = ((t % 1) + 1) % 1;
   return f < 0.5 ? 'day' : 'night';
 }
+
+/**
+ * A phone sends its click for a tap only after the finger is lifted, at the same spot. When that tap already
+ * did its work as the finger went down (it skipped the title's lines, or turned the ending's last page), the
+ * button this brought up under the finger must not be pressed by the same tap. Fed from the window:
+ * down() on every finger-down, spend(id) when a finger-down did something, up(id, t) on finger-up; drop(t)
+ * is true for that tap's own click (once, within `ms` of the lift).
+ */
+export function tapGuard(ms = 500) {
+  let spent = -1, upT = -Infinity;
+  return {
+    down(): void { spent = -1; upT = -Infinity; },
+    spend(id: number): void { spent = id; },
+    up(id: number, t: number): void { if (id === spent) { spent = -1; upT = t; } },
+    drop(t: number): boolean {
+      if (t - upT >= ms) return false;
+      upT = -Infinity;
+      return true;
+    },
+  };
+}

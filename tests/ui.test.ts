@@ -1,7 +1,7 @@
 // The interface's pure helpers. (No DOM environment is installed, so the DOM itself is checked by hand
 // with the harness in src/ui/dev.)
 import { describe, expect, it } from 'vitest';
-import { bearing, cleanCode, fmt, fmtTime, netErrorText, relBearing, slotsUsed, spinName, wrapAngle } from '../src/ui/format';
+import { bearing, cleanCode, fmt, fmtTime, netErrorText, relBearing, slotsUsed, spinName, tapGuard, wrapAngle } from '../src/ui/format';
 
 describe('fmt', () => {
   it('groups thousands', () => {
@@ -81,5 +81,22 @@ describe('small things', () => {
       expect(netErrorText(c).length).toBeGreaterThan(10);
     }
     expect(netErrorText('full')).toMatch(/full/);
+  });
+});
+
+describe('tapGuard', () => {
+  it('drops the click of a tap that already did its work on finger-down, once', () => {
+    const g = tapGuard();
+    g.down(); g.spend(7); g.up(7, 1000);
+    expect(g.drop(1003)).toBe(true);    // the same tap's click, on the button that came up
+    expect(g.drop(1010)).toBe(false);   // only that one
+  });
+  it('lets every other click through', () => {
+    const g = tapGuard();
+    expect(g.drop(5)).toBe(false);                       // a mouse click or a key, nothing spent
+    g.down(); g.up(3, 100); expect(g.drop(102)).toBe(false);  // a plain tap on a button
+    g.down(); g.spend(4); g.up(4, 200);
+    g.down(); g.up(5, 260); expect(g.drop(262)).toBe(false);  // the next tap is a new press: it counts
+    g.down(); g.spend(6); g.up(6, 300); expect(g.drop(900)).toBe(false); // too late to be that tap's click
   });
 });

@@ -7,16 +7,10 @@
   "controls_de": "Tastatur: W A S D oder Pfeiltasten zum Fahren, Shift zum Driften, Leertaste zum Springen, E für dein Werkzeug. Touch: Stick zum Fahren, Knöpfe zum Driften, Springen und Schneiden.",
   "category": "arcade",
   "engine": "Three.js",
-  "version": "3.0",
-  "update_title": "A real Nordic winter",
+  "version": "3.0.1",
+  "update_title": "A tap no longer presses twice",
   "notes": [
-    "The whole game has a new look: snowy mountains, deep spruce forests, clear dark ice that mirrors the sky, and light that goes from morning to sunset to northern lights.",
-    "Your skater is new: a warm parka, a knitted hat and a scarf in the wind, smoother moves, breath in the cold and powder off the skates.",
-    "Everything you find in the ice, every tool, the cabin, the ship, the plane and the whale have been built anew in wood, wool, brass and iron.",
-    "New menus: wool patches and paper tags out on the ice, a signpost for a menu, the buyer's cabin with real shelves, a hand-drawn map and a journal with a picture of every find.",
-    "\"Your winter so far\" in the menu shows how far you have skated, what you have freed and your best tricks.",
-    "Phones can buzz when you land or crash. Shake and vibration can be switched off in the settings.",
-    "Your lakes, finds and coins are all still there, and older phones get a lighter picture that runs as smoothly as before."
+    "Fixed: on phones, the tap that skipped the title's lines or turned the last page of the ending could also press the button that appeared under your finger."
   ],
   "score_order": "high",
   "score_format": "points",

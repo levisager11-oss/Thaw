@@ -17,7 +17,7 @@ import type { StationKind } from '../core/config';
 import type { GameAPI, GameState } from '../core/types';
 import type { Ctx, MenuView, Panel } from './ctx';
 import { h } from './dom';
-import { fmt } from './format';
+import { fmt, tapGuard } from './format';
 import { createHud } from './hud';
 import { createPanels } from './panels';
 import { createPopups } from './popups';
@@ -177,12 +177,22 @@ export function createUI(game: GameAPI, root: HTMLElement): { frame(dt: number):
   window.addEventListener('touchstart', onTouch, { capture: true, passive: true });
   window.addEventListener('keydown', onAnyKey, true);
 
-  // taps on the title skip its lines; taps on the ending turn the page
+  // taps on the title skip its lines; taps on the ending turn the page. Both act as the finger goes down,
+  // so the same tap's click (it comes after the lift) must not press the buttons that this brings up.
+  const guard = tapGuard();
+  const spend = (e: PointerEvent) => { if (e.pointerType !== 'mouse') guard.spend(e.pointerId); };
+  const onDownFirst = () => guard.down();
+  // the events' own times: on a busy frame the click is handled long after the lift, but stamped with it
+  const onUp = (e: PointerEvent) => guard.up(e.pointerId, e.timeStamp);
+  const onClick = (e: MouseEvent) => { if (guard.drop(e.timeStamp)) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  window.addEventListener('pointerdown', onDownFirst, true);
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('click', onClick, true);
   intro.el.addEventListener('pointerdown', (e) => {
-    if (!intro.ready) { intro.skip(); e.preventDefault(); }
+    if (!intro.ready) { intro.skip(); e.preventDefault(); spend(e); }
   });
-  finale.el.querySelector('.ending')!.addEventListener('pointerdown', (e) => {
-    if (!(e.target instanceof Element && e.target.closest('button'))) finale.tap();
+  finale.el.querySelector<HTMLElement>('.ending')!.addEventListener('pointerdown', (e) => {
+    if (!(e.target instanceof Element && e.target.closest('button')) && finale.tap()) spend(e);
   });
 
   // ---------- events ----------
@@ -241,6 +251,9 @@ export function createUI(game: GameAPI, root: HTMLElement): { frame(dt: number):
       window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('touchstart', onTouch, true);
       window.removeEventListener('keydown', onAnyKey, true);
+      window.removeEventListener('pointerdown', onDownFirst, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('click', onClick, true);
       offs.forEach((f) => f());
       hud.dispose(); popups.dispose(); panels.dispose(); finale.dispose();
       root.replaceChildren();
